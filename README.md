@@ -19,8 +19,8 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `Wiki Studio_0.1.0_x64-setup.exe` | NSIS 安装包，注册 `.wikistudio` 文件关联并附带卸载程序 |
-| `Wiki Studio_0.1.0_x64_portable.exe` | 免安装版，下载后直接运行 |
+| `Wiki.Studio_0.1.0_x64-setup.exe` | NSIS 安装包，注册 `.wikistudio` 文件关联并附带卸载程序 |
+| `Wiki.Studio_0.1.0_x64-portable.exe` | 免安装版，下载后直接运行 |
 | `SHA256SUMS.txt` | 安装包与免安装版的 SHA256 校验值 |
 
 - 支持 Windows 10 / Windows 11（x64），需要 WebView2 运行时；Windows 11 和已更新的 Windows 10 通常已自带。
