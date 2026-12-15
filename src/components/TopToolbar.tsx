@@ -341,7 +341,7 @@ export default function TopToolbar(props: TopToolbarProps) {
         </Menu>
         <button
           className="tool-btn"
-          title="设置（外观 / 快捷键）"
+          title="设置（外观 / 常规 / 云同步 / 快捷键）"
           onClick={() => props.onOpenSettings("appearance")}
         >
           <Settings size={16} />

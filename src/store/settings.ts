@@ -22,6 +22,16 @@ export type AppSettings = {
   customEnabled: boolean;
   custom: CustomColors;
   shortcuts: ShortcutMap;
+  /** 关闭主窗口时的行为：退出应用或隐藏到系统托盘 */
+  closeAction: "close" | "tray";
+  /** 关闭前是否弹出选择窗口；在弹窗中勾选“不再询问”后关闭 */
+  closeConfirmEnabled: boolean;
+  /** 多图导出默认方式：false = 分别保存 PNG，true = 打包为 ZIP */
+  exportPackZip: boolean;
+  /** 多图导出前是否询问打包方式 */
+  exportAsk: boolean;
+  /** 仅有一个 WebDAV 数据源时是否显示“可以继续添加”的引导 */
+  showCloudGuide: boolean;
 };
 
 export const DEFAULT_CUSTOM: CustomColors = {
@@ -68,6 +78,11 @@ function load(): AppSettings {
         customEnabled: parsed.customEnabled ?? false,
         custom: { ...DEFAULT_CUSTOM, ...(parsed.custom ?? {}) },
         shortcuts: loadShortcuts(parsed),
+        closeAction: parsed.closeAction === "tray" ? "tray" : "close",
+        closeConfirmEnabled: parsed.closeConfirmEnabled !== false,
+        exportPackZip: parsed.exportPackZip === true,
+        exportAsk: parsed.exportAsk !== false,
+        showCloudGuide: parsed.showCloudGuide !== false,
       };
     }
   } catch {
@@ -78,6 +93,11 @@ function load(): AppSettings {
     customEnabled: false,
     custom: { ...DEFAULT_CUSTOM },
     shortcuts: { ...DEFAULT_SHORTCUTS },
+    closeAction: "close",
+    closeConfirmEnabled: true,
+    exportPackZip: false,
+    exportAsk: true,
+    showCloudGuide: true,
   };
 }
 
@@ -89,6 +109,13 @@ type SettingsState = AppSettings & {
   setShortcut: (id: ShortcutId, combo: string) => void;
   resetShortcut: (id: ShortcutId) => void;
   resetShortcuts: () => void;
+  setCloseAction: (action: "close" | "tray") => void;
+  setCloseConfirmEnabled: (v: boolean) => void;
+  rememberCloseChoice: (action: "close" | "tray") => void;
+  setExportPackZip: (v: boolean) => void;
+  setExportAsk: (v: boolean) => void;
+  rememberExportChoice: (packZip: boolean) => void;
+  setShowCloudGuide: (v: boolean) => void;
 };
 
 function persist(state: AppSettings) {
@@ -100,6 +127,11 @@ function persist(state: AppSettings) {
         customEnabled: state.customEnabled,
         custom: state.custom,
         shortcuts: state.shortcuts,
+        closeAction: state.closeAction,
+        closeConfirmEnabled: state.closeConfirmEnabled,
+        exportPackZip: state.exportPackZip,
+        exportAsk: state.exportAsk,
+        showCloudGuide: state.showCloudGuide,
       }),
     );
   } catch {
@@ -142,6 +174,36 @@ export const useSettings = create<SettingsState>((set, get) => ({
     const shortcuts = { ...DEFAULT_SHORTCUTS };
     set({ shortcuts });
     persist({ ...get(), shortcuts });
+  },
+  setCloseAction: (closeAction) => {
+    set({ closeAction });
+    persist({ ...get(), closeAction });
+  },
+  setCloseConfirmEnabled: (closeConfirmEnabled) => {
+    set({ closeConfirmEnabled });
+    persist({ ...get(), closeConfirmEnabled });
+  },
+  rememberCloseChoice: (closeAction) => {
+    const next = { closeAction, closeConfirmEnabled: false };
+    set(next);
+    persist({ ...get(), ...next });
+  },
+  setExportPackZip: (exportPackZip) => {
+    set({ exportPackZip });
+    persist({ ...get(), exportPackZip });
+  },
+  setExportAsk: (exportAsk) => {
+    set({ exportAsk });
+    persist({ ...get(), exportAsk });
+  },
+  rememberExportChoice: (exportPackZip) => {
+    const next = { exportPackZip, exportAsk: false };
+    set(next);
+    persist({ ...get(), ...next });
+  },
+  setShowCloudGuide: (showCloudGuide) => {
+    set({ showCloudGuide });
+    persist({ ...get(), showCloudGuide });
   },
 }));
 

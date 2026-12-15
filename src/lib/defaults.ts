@@ -315,6 +315,35 @@ export function createPage(name = "页面 1", width = 1920, height = 1080): Page
   };
 }
 
+/**
+ * 兼容旧工程 / 旧模板 / 旧组件：
+ * 文本框和卡片改为单文本块（Enter 直接换行），旧的多段落用换行合并。
+ */
+export function ensureElementDefaults(el: Element): Element {
+  if (el.type === "image") {
+    if (!el.crop) el.crop = { x: 0, y: 0, width: 1, height: 1 };
+    if (el.aspectLocked === undefined) el.aspectLocked = true;
+    if (!el.mask) el.mask = "none";
+  }
+  if (el.type === "text") {
+    if (!Array.isArray(el.paragraphs) || !el.paragraphs.length) {
+      el.paragraphs = [createParagraph({ text: "", spaceAfter: 0 })];
+    } else if (el.paragraphs.length > 1) {
+      const first = el.paragraphs[0];
+      el.paragraphs = [
+        {
+          ...first,
+          text: el.paragraphs.map((p) => p.text ?? "").join("\n"),
+          spaceAfter: 0,
+        },
+      ];
+    } else {
+      el.paragraphs[0].spaceAfter = 0;
+    }
+  }
+  return el;
+}
+
 /** 兼容旧工程/旧模板：补齐新增字段的默认值 */
 export function ensurePageDefaults(page: Page): Page {
   if (!page.guides || !Array.isArray(page.guides.v) || !Array.isArray(page.guides.h)) {
@@ -331,11 +360,7 @@ export function ensurePageDefaults(page: Page): Page {
     };
   }
   page.elements.forEach((el) => {
-    if (el && el.type === "image") {
-      if (!el.crop) el.crop = { x: 0, y: 0, width: 1, height: 1 };
-      if (el.aspectLocked === undefined) el.aspectLocked = true;
-      if (!el.mask) el.mask = "none";
-    }
+    if (el) ensureElementDefaults(el);
   });
   return page;
 }
@@ -380,6 +405,7 @@ export function clonePageWithNewIds(page: Page): Page {
 export function cloneElement(el: Element): Element {
   const copy = JSON.parse(JSON.stringify(el)) as Element;
   copy.id = uid("el");
+  ensureElementDefaults(copy);
   if (copy.type === "text") {
     copy.paragraphs = copy.paragraphs.map((p) => ({ ...p, id: uid("p") }));
   }

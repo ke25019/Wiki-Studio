@@ -8,6 +8,22 @@ import {
 import Konva from "konva";
 import { Group, Layer, Line, Rect, Stage, Transformer } from "react-konva";
 import {
+  ArrowDown,
+  ArrowUp,
+  BringToFront,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Eye,
+  EyeOff,
+  Lock,
+  Scissors,
+  SendToBack,
+  Trash2,
+  Type,
+  Unlock,
+} from "lucide-react";
+import {
   PageContent,
   type ElementHandlers,
 } from "../canvas/PageContent";
@@ -17,6 +33,9 @@ import TextEditor from "./TextEditor";
 import { computeLayoutGridRects } from "../lib/layout";
 import { renderPageToDataUrl } from "../lib/exportImage";
 import { toast } from "../store/toast";
+import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
+import { useSettings } from "../store/settings";
+import type { ShortcutId } from "../lib/shortcuts";
 
 let checkerDataUrl: string | null = null;
 function getCheckerDataUrl(): string {
@@ -50,11 +69,18 @@ export default function Workspace() {
   const setZoomAt = useEditor((s) => s.zoomAt);
   const setPan = useEditor((s) => s.setPan);
   const tool = useEditor((s) => s.tool);
+  const shortcuts = useSettings((s) => s.shortcuts);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const registry = useRef(new Map<string, Konva.Group>());
+  const [registryVersion, setRegistryVersion] = useState(0);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    elementId: string;
+  } | null>(null);
   const [checkerImage, setCheckerImage] = useState<HTMLImageElement | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const panning = useRef(false);
@@ -75,8 +101,13 @@ export default function Workspace() {
 
   const registerNode = useCallback(
     (id: string, node: Konva.Group | null) => {
-      if (node) registry.current.set(id, node);
-      else registry.current.delete(id);
+      if (node) {
+        registry.current.set(id, node);
+        // 新元素挂载到舞台后重新绑定 Transformer（选中状态可能早于节点注册）
+        setRegistryVersion((v) => v + 1);
+      } else {
+        registry.current.delete(id);
+      }
     },
     [],
   );
@@ -167,7 +198,7 @@ export default function Workspace() {
       });
     tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
-  }, [selectedIds, page, zoom, tool]);
+  }, [selectedIds, page, zoom, tool, registryVersion]);
 
   // 页面内容变化后，确保 Transformer 仍然绑定有效的节点
   useEffect(() => {
@@ -182,7 +213,7 @@ export default function Workspace() {
       tr.getLayer()?.batchDraw();
     });
     return () => window.cancelAnimationFrame(id);
-  }, [page, zoom]);
+  }, [page, zoom, registryVersion]);
 
   const handlers: ElementHandlers = useMemo(
     () => ({
@@ -232,6 +263,15 @@ export default function Workspace() {
         });
         node.position({ x: snap.x, y: snap.y });
         setGuides(snap.guides);
+        // 拖动过程中即写入预览并显示在属性面板，松手时才合并为一步撤销记录
+        s.beginPreview();
+        s.applyPreview((p) => {
+          const elNow = getActivePage(p).elements.find((e) => e.id === id);
+          if (elNow && !elNow.locked) {
+            elNow.x = Math.round(snap.x * 10) / 10;
+            elNow.y = Math.round(snap.y * 10) / 10;
+          }
+        });
       },
       onDragEnd: (id, node) => {
         setGuides([]);
@@ -241,21 +281,95 @@ export default function Workspace() {
         if (!el) return;
         const nx = Math.round(node.x() * 10) / 10;
         const ny = Math.round(node.y() * 10) / 10;
-        if (Math.abs(nx - el.x) > 0.05 || Math.abs(ny - el.y) > 0.05) {
-          s.updateElement(id, (d) => {
-            d.x = nx;
-            d.y = ny;
-          });
+        if (!s.pendingSnapshot) return;
+        // 拖动过程中 el 已经是预览坐标，要拿拖动开始前的快照判断是否真的移动过
+        const originEl = getActivePage(s.pendingSnapshot).elements.find(
+          (e) => e.id === id,
+        );
+        if (
+          originEl &&
+          Math.abs(nx - originEl.x) <= 0.05 &&
+          Math.abs(ny - originEl.y) <= 0.05
+        ) {
+          // 仅单击未移动：撤销预览，不产生撤销记录
+          s.cancelPreview();
+          return;
         }
+        s.applyPreview((p) => {
+          const elNow = getActivePage(p).elements.find((e) => e.id === id);
+          if (elNow && !elNow.locked) {
+            elNow.x = nx;
+            elNow.y = ny;
+          }
+        });
+        s.commitPreview();
+      },
+      onContextMenu: (id, evt) => {
+        const s = useEditor.getState();
+        if (!s.selectedIds.includes(id)) s.setSelected([id]);
+        setMenu({ x: evt.clientX, y: evt.clientY, elementId: id });
       },
     }),
     [registerNode],
   );
 
+  /**
+   * 实时变换：把 Konva Transformer 的缩放比例还原为真实宽高，
+   * 文字/卡片在原位重排（字号不变），而不是把内容跟着拉大。
+   */
+  const handleTransform = useCallback(() => {
+    const tr = trRef.current;
+    if (!tr) return;
+    const s = useEditor.getState();
+    const pg = getActivePage(s.project);
+    const changes: {
+      id: string;
+      x: number;
+      y: number;
+      rot: number;
+      w: number;
+      h: number;
+    }[] = [];
+    tr.nodes().forEach((node) => {
+      const el = pg.elements.find((e) => e.id === node.id());
+      if (!el || el.locked) return;
+      const sx = node.scaleX();
+      const sy = node.scaleY();
+      const x = node.x();
+      const y = node.y();
+      const rot = node.rotation();
+      node.scaleX(1);
+      node.scaleY(1);
+      changes.push({
+        id: el.id,
+        x,
+        y,
+        rot,
+        w: Math.max(4, el.width * Math.abs(sx)),
+        h: Math.max(4, el.height * Math.abs(sy)),
+      });
+    });
+    if (!changes.length) return;
+    s.beginPreview();
+    s.applyPreview((p) => {
+      const active = getActivePage(p);
+      changes.forEach((c) => {
+        const el = active.elements.find((e) => e.id === c.id);
+        if (!el) return;
+        el.x = Math.round(c.x * 10) / 10;
+        el.y = Math.round(c.y * 10) / 10;
+        el.rotation = Math.round(c.rot * 10) / 10;
+        el.width = Math.round(c.w * 10) / 10;
+        el.height = Math.round(c.h * 10) / 10;
+      });
+    });
+  }, []);
+
   const handleTransformEnd = useCallback(() => {
     const tr = trRef.current;
     if (!tr) return;
     const s = useEditor.getState();
+    if (!s.pendingSnapshot) return;
     const pg = getActivePage(s.project);
     const changes: {
       id: string;
@@ -284,8 +398,11 @@ export default function Workspace() {
         h: Math.max(4, el.height * Math.abs(sy)),
       });
     });
-    changes.forEach((c) => {
-      useEditor.getState().updateElement(c.id, (el) => {
+    s.applyPreview((p) => {
+      const active = getActivePage(p);
+      changes.forEach((c) => {
+        const el = active.elements.find((e) => e.id === c.id);
+        if (!el) return;
         el.x = Math.round(c.x * 10) / 10;
         el.y = Math.round(c.y * 10) / 10;
         el.width = Math.round(c.w * 10) / 10;
@@ -293,6 +410,7 @@ export default function Workspace() {
         el.rotation = Math.round(c.rot * 10) / 10;
       });
     });
+    s.commitPreview();
   }, []);
 
   const selectedEl = useMemo(
@@ -363,9 +481,140 @@ export default function Workspace() {
     }
   }
 
-  const ext = 2000 / zoom;
+  // 参考线使用当前可见工作区的世界坐标，随平移 / 缩放始终铺满整个窗口（伪无限长度）
+  const worldLeft = -pan.x / zoom;
+  const worldTop = -pan.y / zoom;
+  const worldRight = (viewportW - pan.x) / zoom;
+  const worldBottom = (viewportH - pan.y) / zoom;
   const layoutRects = useMemo(() => computeLayoutGridRects(page), [page]);
   const pageGuides = page.guides ?? { v: [], h: [] };
+
+  const menuEl = menu
+    ? page.elements.find((e) => e.id === menu.elementId)
+    : undefined;
+  const menuItems: ContextMenuItem[] = menuEl
+    ? (() => {
+        const s = useEditor.getState();
+        const locked = menuEl.locked;
+        const hasClipboard = !!s.elementClipboard;
+        const hasStyle = !!s.styleClipboard;
+        const selCount = s.selectedIds.length;
+        const sc = (id: ShortcutId) => shortcuts[id];
+        return [
+          ...(menuEl.type === "text"
+            ? [
+                {
+                  label: "编辑文字",
+                  icon: <Type size={14} />,
+                  disabled: locked,
+                  onClick: () => {
+                    s.setSelected([menuEl.id]);
+                    s.setEditingTextId(menuEl.id);
+                  },
+                  separatorBefore: true,
+                },
+              ]
+            : []),
+          {
+            label: "复制",
+            icon: <Copy size={14} />,
+            shortcut: sc("copy"),
+            onClick: () => s.copySelection(),
+          },
+          {
+            label: "剪切",
+            icon: <Scissors size={14} />,
+            shortcut: sc("cut"),
+            disabled: locked,
+            onClick: () => {
+              s.copySelection();
+              s.deleteSelected();
+            },
+          },
+          {
+            label: "粘贴",
+            icon: <ClipboardPaste size={14} />,
+            shortcut: sc("paste"),
+            disabled: !hasClipboard,
+            onClick: () => s.pasteSelection(),
+          },
+          {
+            label: "复制一份",
+            icon: <CopyPlus size={14} />,
+            shortcut: sc("duplicate"),
+            disabled: locked,
+            onClick: () => s.duplicateSelected(),
+          },
+          {
+            label: "复制样式",
+            icon: <Copy size={14} />,
+            shortcut: sc("copyStyle"),
+            onClick: () => s.copyStyle(),
+          },
+          {
+            label: "粘贴样式",
+            icon: <ClipboardPaste size={14} />,
+            shortcut: sc("pasteStyle"),
+            disabled: !hasStyle,
+            onClick: () => s.pasteStyle(),
+          },
+          {
+            label: "置于顶层",
+            icon: <BringToFront size={14} />,
+            disabled: locked,
+            separatorBefore: true,
+            onClick: () => s.bringToFront(),
+          },
+          {
+            label: "上移一层",
+            icon: <ArrowUp size={14} />,
+            disabled: locked,
+            onClick: () => s.bringForward(),
+          },
+          {
+            label: "下移一层",
+            icon: <ArrowDown size={14} />,
+            disabled: locked,
+            onClick: () => s.sendBackward(),
+          },
+          {
+            label: "置于底层",
+            icon: <SendToBack size={14} />,
+            disabled: locked,
+            onClick: () => s.sendToBack(),
+          },
+          {
+            label: locked ? "解锁" : "锁定",
+            icon: locked ? <Unlock size={14} /> : <Lock size={14} />,
+            separatorBefore: true,
+            onClick: () =>
+              s.updateSelected((el) => {
+                el.locked = !locked;
+              }),
+          },
+          {
+            label: "隐藏",
+            icon: <EyeOff size={14} />,
+            disabled: selCount === 0,
+            onClick: () => {
+              s.updateSelected((el) => {
+                el.hidden = true;
+              });
+              s.setSelected([]);
+            },
+          },
+          {
+            label: "删除",
+            icon: <Trash2 size={14} />,
+            shortcut: "Delete",
+            danger: true,
+            disabled: locked,
+            separatorBefore: true,
+            onClick: () => s.deleteSelected(),
+          },
+        ];
+      })()
+    : [];
 
   async function pickColorAt(clientX: number, clientY: number) {
     const s = useEditor.getState();
@@ -510,7 +759,7 @@ export default function Workspace() {
               key={`page-guide-v-${i}`}
               x={pos}
               y={0}
-              points={[0, -20 / zoom, 0, page.height + 20 / zoom]}
+              points={[0, worldTop, 0, worldBottom]}
               stroke="#2F9E8F"
               strokeWidth={1.5 / zoom}
               hitStrokeWidth={12 / zoom}
@@ -535,7 +784,7 @@ export default function Workspace() {
               key={`page-guide-h-${i}`}
               x={0}
               y={pos}
-              points={[-20 / zoom, 0, page.width + 20 / zoom, 0]}
+              points={[worldLeft, 0, worldRight, 0]}
               stroke="#2F9E8F"
               strokeWidth={1.5 / zoom}
               hitStrokeWidth={12 / zoom}
@@ -559,7 +808,7 @@ export default function Workspace() {
             g.orientation === "v" ? (
               <Line
                 key={`guide-${i}`}
-                points={[g.position, -ext, g.position, page.height + ext]}
+                points={[g.position, worldTop, g.position, worldBottom]}
                 stroke="#C9A96A"
                 strokeWidth={1.5 / zoom}
                 dash={[8 / zoom, 6 / zoom]}
@@ -568,7 +817,7 @@ export default function Workspace() {
             ) : (
               <Line
                 key={`guide-${i}`}
-                points={[-ext, g.position, page.width + ext, g.position]}
+                points={[worldLeft, g.position, worldRight, g.position]}
                 stroke="#C9A96A"
                 strokeWidth={1.5 / zoom}
                 dash={[8 / zoom, 6 / zoom]}
@@ -604,6 +853,7 @@ export default function Workspace() {
               return newBox;
             }}
             onTransformEnd={handleTransformEnd}
+            onTransform={handleTransform}
           />
         </Layer>
       </Stage>
@@ -615,6 +865,15 @@ export default function Workspace() {
       )}
 
       <TextEditor />
+      {menu && menuEl && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          title={`${menuEl.name || "元素"} · 快捷操作`}
+          items={menuItems}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }

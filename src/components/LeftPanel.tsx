@@ -1,14 +1,16 @@
 import { useState } from "react";
 import {
   Boxes,
+  Cloud,
   Files,
   Image as ImageIcon,
   LayoutTemplate,
 } from "lucide-react";
 import PagesPanel from "./PagesPanel";
 import LibraryPanel from "./LibraryPanel";
+import CloudPanel from "./CloudPanel";
 
-type LeftTab = "pages" | "templates" | "components" | "materials";
+type LeftTab = "pages" | "templates" | "components" | "materials" | "cloud";
 
 export default function LeftPanel() {
   const [tab, setTab] = useState<LeftTab>("pages");
@@ -48,10 +50,20 @@ export default function LeftPanel() {
           <ImageIcon size={17} />
           <span>素材</span>
         </button>
+        <button
+          className={`side-tab ${tab === "cloud" ? "active" : ""}`}
+          onClick={() => setTab("cloud")}
+          title="云空间（WebDAV）"
+        >
+          <Cloud size={17} />
+          <span>云空间</span>
+        </button>
       </div>
       <div className="left-body">
         {tab === "pages" ? (
           <PagesPanel />
+        ) : tab === "cloud" ? (
+          <CloudPanel />
         ) : (
           <LibraryPanel tab={tab} />
         )}

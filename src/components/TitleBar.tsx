@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Minus, Square, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy as RestoreIcon, Minus, Square, X } from "lucide-react";
 import { useEditor } from "../store/editor";
 import { isTauri } from "../lib/files";
 
@@ -8,10 +8,15 @@ async function getWin() {
   return getCurrentWindow();
 }
 
-export default function TitleBar() {
+export default function TitleBar({
+  onRequestClose,
+}: {
+  onRequestClose: () => void;
+}) {
   const projectName = useEditor((s) => s.project.name);
   const dirty = useEditor((s) => s.dirty);
   const filePath = useEditor((s) => s.filePath);
+  const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
     const title = `${projectName}${dirty ? " *" : ""} - Wiki Studio`;
@@ -23,6 +28,38 @@ export default function TitleBar() {
     }
   }, [projectName, dirty]);
 
+  /* 最大化状态变化时同步“最大化 / 向下还原”图标（含双击标题栏、快捷键、系统菜单） */
+  useEffect(() => {
+    if (!isTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const w = await getWin();
+        const update = async () => {
+          try {
+            const v = await w.isMaximized();
+            if (!disposed) setMaximized(v);
+          } catch {
+            /* ignore */
+          }
+        };
+        await update();
+        const un = await w.onResized(() => {
+          void update();
+        });
+        if (disposed) un();
+        else unlisten = un;
+      } catch {
+        /* 浏览器预览无窗口状态 */
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const minimize = () => {
     if (!isTauri) return;
     getWin().then((w) => w.minimize()).catch(() => undefined);
@@ -32,10 +69,7 @@ export default function TitleBar() {
     getWin().then((w) => w.toggleMaximize()).catch(() => undefined);
   };
   const close = () => {
-    if (!isTauri) return;
-    getWin()
-      .then((w) => w.close())
-      .catch(() => undefined);
+    onRequestClose();
   };
 
   const fileName = filePath ? filePath.split(/[\\/]/).pop() : null;
@@ -72,8 +106,17 @@ export default function TitleBar() {
             <button className="win-btn" title="最小化" onClick={minimize}>
               <Minus size={16} />
             </button>
-            <button className="win-btn" title="最大化 / 还原" onClick={toggleMaximize}>
-              <Square size={14} />
+            <button
+              className="win-btn"
+              title={maximized ? "向下还原" : "最大化"}
+              aria-label={maximized ? "向下还原" : "最大化"}
+              onClick={toggleMaximize}
+            >
+              {maximized ? (
+                <RestoreIcon size={14} className="restore-icon" />
+              ) : (
+                <Square size={14} />
+              )}
             </button>
             <button className="win-btn close" title="关闭" onClick={close}>
               <X size={17} />

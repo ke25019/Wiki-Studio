@@ -29,6 +29,7 @@ import { useAssetImage } from "../lib/useAssetImage";
 export type ElementHandlers = {
   onSelect?: (id: string, evt: MouseEvent | TouchEvent) => void;
   onDoubleClick?: (id: string) => void;
+  onContextMenu?: (id: string, evt: MouseEvent) => void;
   onDragStart?: (id: string) => void;
   onDragMove?: (id: string, node: Konva.Group) => void;
   onDragEnd?: (id: string, node: Konva.Group) => void;
@@ -689,6 +690,8 @@ const ElementView = React.memo(function ElementView({
       id={el.id}
       x={el.x}
       y={el.y}
+      width={el.width}
+      height={el.height}
       rotation={el.rotation}
       opacity={el.type === "image" ? el.opacity : 1}
       draggable={!!interactive && !el.locked}
@@ -712,6 +715,12 @@ const ElementView = React.memo(function ElementView({
         if (!interactive || el.locked) return;
         e.cancelBubble = true;
         handlers?.onDoubleClick?.(el.id);
+      }}
+      onContextMenu={(e) => {
+        if (!interactive) return;
+        e.cancelBubble = true;
+        e.evt.preventDefault();
+        handlers?.onContextMenu?.(el.id, e.evt as MouseEvent);
       }}
       onDragStart={() => handlers?.onDragStart?.(el.id)}
       onDragMove={(e) =>

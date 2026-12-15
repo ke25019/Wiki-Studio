@@ -31,11 +31,13 @@ import {
 } from "../lib/defaults";
 import {
   ColorField,
+  FontSizePicker,
   Grid2,
   NumberField,
   Section,
   Segmented,
   SliderField,
+  TextAlignField,
   ToggleRow,
 } from "./fields";
 import { fileToAsset } from "../lib/imageFiles";
@@ -610,7 +612,7 @@ function ElementProps({ el }: { el: Element }) {
           }
         >
           <p className="muted small-text">
-            容器内多个段落可以分别设置样式：点击「编辑文本…」或双击画布上的文本。
+            点击「编辑文本…」或双击画布上的文本即可修改，按 Enter 直接换行。
           </p>
           <label className="select-row">
             <span>字体</span>
@@ -634,11 +636,8 @@ function ElementProps({ el }: { el: Element }) {
             </select>
           </label>
           <Grid2>
-            <NumberField
-              label="字号"
+            <FontSizePicker
               value={firstParagraph.fontSize}
-              min={4}
-              max={600}
               onChange={(v) => applyAllParagraphs((p) => void (p.fontSize = v))}
             />
             <label className="select-row compact">
@@ -661,7 +660,7 @@ function ElementProps({ el }: { el: Element }) {
             </label>
           </Grid2>
           <ColorField
-            label="文字颜色"
+            label="字体颜色"
             value={firstParagraph.color}
             onChange={(v) => applyAllParagraphs((p) => void (p.color = v))}
             onPick={() => pickElementColor("textColor")}
@@ -675,20 +674,12 @@ function ElementProps({ el }: { el: Element }) {
               if (d.type === "text") d.paragraphs.forEach((p) => (p.opacity = v));
             })}
           />
-          <label className="select-row">
-            <span>段落对齐</span>
-            <Segmented
-              value={firstParagraph.align}
-              options={[
-                { label: "左", value: "left" },
-                { label: "中", value: "center" },
-                { label: "右", value: "right" },
-              ]}
-              onChange={(v) =>
-                applyAllParagraphs((p) => void (p.align = v))
-              }
-            />
-          </label>
+          <TextAlignField
+            value={firstParagraph.align}
+            onChange={(v) =>
+              applyAllParagraphs((p) => void (p.align = v))
+            }
+          />
           <Grid2>
             <NumberField
               label="行高"
@@ -697,13 +688,6 @@ function ElementProps({ el }: { el: Element }) {
               min={0.5}
               max={5}
               onChange={(v) => applyAllParagraphs((p) => void (p.lineHeight = v))}
-            />
-            <NumberField
-              label="段后间距"
-              value={firstParagraph.spaceAfter}
-              min={0}
-              max={400}
-              onChange={(v) => applyAllParagraphs((p) => void (p.spaceAfter = v))}
             />
           </Grid2>
         </Section>

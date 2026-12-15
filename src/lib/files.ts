@@ -1,5 +1,6 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
+import { bytesToBase64 } from "./zip";
 
 export const isTauri =
   typeof window !== "undefined" &&
@@ -71,6 +72,34 @@ export async function savePngToFile(
     return path;
   }
   downloadDataUrl(defaultFileName, dataUrl);
+  return defaultFileName;
+}
+
+export async function saveZipToFile(
+  defaultFileName: string,
+  bytes: Uint8Array,
+): Promise<string | null> {
+  if (isTauri) {
+    const path = await save({
+      defaultPath: defaultFileName,
+      filters: [{ name: "ZIP 压缩包", extensions: ["zip"] }],
+    });
+    if (!path) return null;
+    await invoke("write_binary_file", {
+      path,
+      base64: bytesToBase64(bytes),
+    });
+    return path;
+  }
+  const blob = new Blob([bytes.buffer as ArrayBuffer], {
+    type: "application/zip",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = defaultFileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
   return defaultFileName;
 }
 

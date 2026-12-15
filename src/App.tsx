@@ -20,16 +20,19 @@ import {
   pickTextFile,
   savePngBatch,
   savePngToFile,
+  saveZipToFile,
   sanitizeFileName,
   writeTextToFile,
 } from "./lib/files";
 import { renderPageToDataUrl } from "./lib/exportImage";
-import { Project } from "./types";
 import {
   SHORTCUT_DEFS,
   normalizeShortcutEvent,
 } from "./lib/shortcuts";
-import { ensurePageDefaults } from "./lib/defaults";
+import { isValidProject, normalizeProject } from "./lib/project";
+import { createZip, dataUrlToBytes } from "./lib/zip";
+import Modal from "./components/Modal";
+import { useCloud } from "./store/cloud";
 
 const AUTOSAVE_KEY = "wikistudio.autosave.v1";
 
@@ -45,72 +48,63 @@ function isTypingTarget(t: EventTarget | null): boolean {
   );
 }
 
-function isValidProject(raw: unknown): raw is Project {
-  const p = raw as Partial<Project> | null;
-  return !!(
-    p &&
-    p.format === "wikistudio" &&
-    Array.isArray(p.pages) &&
-    p.pages.length > 0 &&
-    p.pages.every(
-      (pg) =>
-        pg &&
-        typeof pg.id === "string" &&
-        typeof pg.width === "number" &&
-        typeof pg.height === "number" &&
-        Array.isArray(pg.elements),
-    ) &&
-    p.assets &&
-    typeof p.assets === "object"
-  );
-}
-
-function normalizeProject(raw: unknown, name: string): Project {
-  const p = raw as Project;
-  if (!p.id) p.id = `proj_${Date.now()}`;
-  if (!p.name) p.name = name.replace(/\.wikistudio$/i, "");
-  if (!p.mode) p.mode = p.pages.length > 1 ? "multi" : "single";
-  if (!p.pages.some((pg) => pg.id === p.activePageId)) {
-    p.activePageId = p.pages[0].id;
-  }
-  p.pages.forEach((pg) => {
-    if (!pg.background) {
-      pg.background = { type: "color", color: "#FFFFFF", opacity: 1 };
-    }
-    ensurePageDefaults(pg);
-    pg.elements.forEach((el) => {
-      if (el.locked === undefined) el.locked = false;
-      if (el.hidden === undefined) el.hidden = false;
-      if (el.opacity === undefined) el.opacity = 1;
-      if (el.rotation === undefined) el.rotation = 0;
-      if (el.type === "text" && (!el.paragraphs || !el.paragraphs.length)) {
-        el.paragraphs = [
-          {
-            id: `p_${Math.random().toString(36).slice(2)}`,
-            text: "",
-            fontFamily: "Microsoft YaHei",
-            fontSize: 18,
-            fontWeight: 400,
-            color: "#2F3E4E",
-            opacity: 1,
-            align: "left",
-            lineHeight: 1.5,
-            spaceAfter: 6,
-          },
-        ];
-      }
-    });
-  });
-  return p;
-}
-
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
   const [busy, setBusy] = useState<string | null>(null);
+  const [closePromptOpen, setClosePromptOpen] = useState(false);
+  const [closePromptDontAsk, setClosePromptDontAsk] = useState(false);
+  const [exportPromptOpen, setExportPromptOpen] = useState(false);
+  const [exportPromptDontAsk, setExportPromptDontAsk] = useState(false);
   const settings = useSettings();
   const toasts = useToast((s) => s.toasts);
   const removeToast = useToast((s) => s.remove);
+  const pageCount = useEditor((s) => s.project.pages.length);
+
+  const performClose = useCallback(
+    async (
+      action: "close" | "tray",
+      skipDirtyConfirm = false,
+    ) => {
+      const s = useEditor.getState();
+      if (action === "close" && s.dirty && !skipDirtyConfirm) {
+        if (
+          !window.confirm(
+            "当前工程有未保存的修改，关闭应用会丢失这些修改，仍然关闭吗？",
+          )
+        ) {
+          return;
+        }
+      }
+      if (!isTauri) {
+        if (action === "tray") {
+          toast("浏览器预览无法最小化到系统托盘，请在桌面端使用此功能");
+          return;
+        }
+        window.close();
+        return;
+      }
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const win = getCurrentWindow();
+        if (action === "tray") await win.hide();
+        else await win.destroy();
+      } catch (err) {
+        toast(`关闭窗口失败：${(err as Error).message}`, "error");
+      }
+    },
+    [],
+  );
+
+  const requestClose = useCallback(() => {
+    const pref = useSettings.getState();
+    if (pref.closeConfirmEnabled) {
+      setClosePromptDontAsk(false);
+      setClosePromptOpen(true);
+      return;
+    }
+    void performClose(pref.closeAction);
+  }, [performClose]);
 
   /* 主题应用 */
   useEffect(() => {
@@ -188,7 +182,12 @@ export default function App() {
     };
   }, []);
 
-  /* 关闭窗口时提示未保存 */
+  /* 加载 WebDAV 数据源（IndexedDB 持久化） */
+  useEffect(() => {
+    void useCloud.getState().load();
+  }, []);
+
+  /* 关闭窗口：系统关闭、Alt+F4 和标题栏按钮统一走关闭行为设置 */
   useEffect(() => {
     if (!isTauri) {
       const beforeUnload = (e: BeforeUnloadEvent) => {
@@ -206,12 +205,8 @@ export default function App() {
       .then(async ({ getCurrentWindow }) => {
         const win = getCurrentWindow();
         const un = await win.onCloseRequested((event) => {
-          if (useEditor.getState().dirty) {
-            const ok = window.confirm(
-              "当前工程有未保存的修改，仍然关闭吗？",
-            );
-            if (!ok) event.preventDefault();
-          }
+          event.preventDefault();
+          requestClose();
         });
         if (disposed) un();
         else unlisten = un;
@@ -221,7 +216,15 @@ export default function App() {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [requestClose]);
+
+  /* 浏览器预览 / 自动化流程也可以通过事件请求关闭 */
+  useEffect(() => {
+    const onRequest = () => requestClose();
+    window.addEventListener("wikistudio:request-close", onRequest);
+    return () =>
+      window.removeEventListener("wikistudio:request-close", onRequest);
+  }, [requestClose]);
 
   const loadProjectFromText = useCallback(
     (
@@ -384,7 +387,7 @@ export default function App() {
     }
   }, []);
 
-  const exportAll = useCallback(async () => {
+  const runExportAll = useCallback(async (packZip: boolean) => {
     const s = useEditor.getState();
     s.commitPreview();
     const project = useEditor.getState().project;
@@ -394,11 +397,31 @@ export default function App() {
     }
     const files: { name: string; dataUrl: string }[] = [];
     try {
+      const used = new Map<string, number>();
       for (let i = 0; i < project.pages.length; i++) {
         setBusy(`正在导出 ${i + 1} / ${project.pages.length} 页…`);
         const page = project.pages[i];
         const dataUrl = await renderPageToDataUrl(page, project.assets, 1);
-        files.push({ name: page.name, dataUrl });
+        const base = sanitizeFileName(page.name);
+        const seen = used.get(base) ?? 0;
+        used.set(base, seen + 1);
+        files.push({ name: seen === 0 ? base : `${base} (${seen + 1})`, dataUrl });
+      }
+      if (packZip) {
+        const zip = createZip(
+          files.map((file) => ({
+            name: `${file.name}.png`,
+            data: dataUrlToBytes(file.dataUrl),
+          })),
+        );
+        const path = await saveZipToFile(
+          `${sanitizeFileName(project.name)}.zip`,
+          zip,
+        );
+        if (path) {
+          toast(`已导出 ${files.length} 张 PNG（ZIP 压缩包）`, "success");
+        }
+        return;
       }
       const dirName = sanitizeFileName(project.name);
       const count = await savePngBatch(files, dirName);
@@ -409,6 +432,43 @@ export default function App() {
       setBusy(null);
     }
   }, [exportCurrent]);
+
+  const exportAll = useCallback(async () => {
+    const s = useEditor.getState();
+    s.commitPreview();
+    const project = useEditor.getState().project;
+    if (project.pages.length === 1) {
+      await exportCurrent();
+      return;
+    }
+    const pref = useSettings.getState();
+    if (pref.exportAsk) {
+      setExportPromptDontAsk(false);
+      setExportPromptOpen(true);
+      return;
+    }
+    await runExportAll(pref.exportPackZip);
+  }, [exportCurrent, runExportAll]);
+
+  const chooseExport = useCallback(
+    (packZip: boolean) => {
+      const remember = exportPromptDontAsk;
+      setExportPromptOpen(false);
+      if (remember) useSettings.getState().rememberExportChoice(packZip);
+      void runExportAll(packZip);
+    },
+    [exportPromptDontAsk, runExportAll],
+  );
+
+  const chooseClose = useCallback(
+    (action: "close" | "tray") => {
+      const remember = closePromptDontAsk;
+      setClosePromptOpen(false);
+      if (remember) useSettings.getState().rememberCloseChoice(action);
+      void performClose(action, true);
+    },
+    [closePromptDontAsk, performClose],
+  );
 
   /* 全局快捷键 */
   useEffect(() => {
@@ -573,7 +633,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <TitleBar />
+      <TitleBar onRequestClose={requestClose} />
       <TopToolbar
         onNewProject={handleNew}
         onOpen={() => void openProject()}
@@ -597,6 +657,104 @@ export default function App() {
           initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
         />
+      )}
+      {closePromptOpen && (
+        <Modal
+          title="关闭 Wiki Studio"
+          width={480}
+          onClose={() => setClosePromptOpen(false)}
+          footer={
+            <>
+              <button
+                className="btn"
+                onClick={() => setClosePromptOpen(false)}
+              >
+                取消
+              </button>
+              <button className="btn" onClick={() => chooseClose("tray")}>
+                最小化到托盘
+              </button>
+              <button className="btn primary" onClick={() => chooseClose("close")}>
+                关闭应用
+              </button>
+            </>
+          }
+        >
+          <p className="choice-lead">关闭主窗口时，要退出应用还是最小化到系统托盘？</p>
+          <div className="choice-cards">
+            <button
+              type="button"
+              className="choice-card"
+              onClick={() => chooseClose("close")}
+            >
+              <strong>关闭应用</strong>
+              <span>退出 Wiki Studio。关闭前可保存当前工程。</span>
+            </button>
+            <button
+              type="button"
+              className="choice-card"
+              onClick={() => chooseClose("tray")}
+            >
+              <strong>最小化到托盘</strong>
+              <span>保留当前工程，在系统托盘的 Wiki Studio 图标上可重新打开或退出。</span>
+            </button>
+          </div>
+          {useEditor.getState().dirty && (
+            <p className="form-warning">
+              当前工程有未保存的修改：选择“关闭应用”会丢失这些修改；选择“最小化到托盘”不会丢失。
+            </p>
+          )}
+          <label className="choice-remember">
+            <input
+              type="checkbox"
+              checked={closePromptDontAsk}
+              onChange={(e) => setClosePromptDontAsk(e.target.checked)}
+            />
+            <span>记住我的选择，不再询问（之后可在 设置 → 常规 中修改）</span>
+          </label>
+        </Modal>
+      )}
+      {exportPromptOpen && (
+        <Modal
+          title="批量导出图片"
+          width={470}
+          onClose={() => setExportPromptOpen(false)}
+          footer={
+            <>
+              <button
+                className="btn"
+                onClick={() => setExportPromptOpen(false)}
+              >
+                取消
+              </button>
+              <button className="btn" onClick={() => chooseExport(true)}>
+                打包为 ZIP
+              </button>
+              <button
+                className="btn primary"
+                autoFocus
+                onClick={() => chooseExport(false)}
+              >
+                分别保存 PNG
+              </button>
+            </>
+          }
+        >
+          <p className="choice-lead">
+            当前工程共 {pageCount} 页，将导出 {pageCount} 张 PNG 图片。
+          </p>
+          <p className="muted">
+            “打包为 ZIP”只生成一个压缩包；“分别保存 PNG”会将每张图片单独写入你选择的文件夹。
+          </p>
+          <label className="choice-remember">
+            <input
+              type="checkbox"
+              checked={exportPromptDontAsk}
+              onChange={(e) => setExportPromptDontAsk(e.target.checked)}
+            />
+            <span>记住我的选择，不再询问（之后可在 设置 → 常规 中修改）</span>
+          </label>
+        </Modal>
       )}
       {busy && (
         <div className="busy-overlay">
