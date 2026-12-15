@@ -1,0 +1,252 @@
+export type CornerRadius = { tl: number; tr: number; br: number; bl: number };
+
+export type ImageFit = "contain" | "cover" | "stretch";
+
+export type ShadowStyle = {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  blur: number;
+  offsetX: number;
+  offsetY: number;
+};
+
+export type PageBackground =
+  | { type: "none" }
+  | { type: "color"; color: string; opacity: number }
+  | {
+      type: "image";
+      assetId: string;
+      fit: "contain" | "cover" | "custom";
+      scale: number;
+      x: number;
+      y: number;
+      opacity: number;
+    };
+
+export type TextRole =
+  | "title"
+  | "subtitle"
+  | "body"
+  | "note"
+  | "tag"
+  | "value"
+  | "free";
+
+export type TextAlign = "left" | "center" | "right";
+
+export type TextParagraph = {
+  id: string;
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  color: string;
+  opacity: number;
+  align: TextAlign;
+  lineHeight: number;
+  spaceAfter: number;
+};
+
+export type TextElement = {
+  id: string;
+  type: "text";
+  name: string;
+  role: TextRole;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  locked: boolean;
+  hidden: boolean;
+  paragraphs: TextParagraph[];
+  fill: string;
+  fillOpacity: number;
+  cornerRadius: CornerRadius;
+  radiusLinked: boolean;
+  borderColor: string;
+  borderWidth: number;
+  borderOpacity: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  verticalAlign: "top" | "middle" | "bottom";
+  shadow: ShadowStyle;
+  backdropBlur: number;
+};
+
+export type ImageElement = {
+  id: string;
+  type: "image";
+  name: string;
+  assetId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  locked: boolean;
+  hidden: boolean;
+  fit: ImageFit;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  blur: number;
+  cornerRadius: CornerRadius;
+  radiusLinked: boolean;
+  borderColor: string;
+  borderWidth: number;
+  borderOpacity: number;
+  shadow: ShadowStyle;
+};
+
+export type ShapeKind = "rect" | "ellipse";
+
+export type ShapeElement = {
+  id: string;
+  type: "shape";
+  name: string;
+  shape: ShapeKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  locked: boolean;
+  hidden: boolean;
+  fill: string;
+  fillOpacity: number;
+  cornerRadius: CornerRadius;
+  radiusLinked: boolean;
+  borderColor: string;
+  borderWidth: number;
+  borderOpacity: number;
+  shadow: ShadowStyle;
+};
+
+export type Element = TextElement | ImageElement | ShapeElement;
+export type ElementType = Element["type"];
+
+export type Page = {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  background: PageBackground;
+  elements: Element[];
+};
+
+export type Asset = {
+  id: string;
+  name: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+};
+
+export type Project = {
+  format: "wikistudio";
+  formatVersion: 1;
+  id: string;
+  name: string;
+  mode: "single" | "multi";
+  activePageId: string;
+  pages: Page[];
+  assets: Record<string, Asset>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ComponentItem = {
+  format: "wikicomponent";
+  formatVersion: 1;
+  id: string;
+  name: string;
+  category: string;
+  width: number;
+  height: number;
+  elements: Element[];
+  assets: Record<string, Asset>;
+  createdAt: string;
+};
+
+export type TemplateItem = {
+  format: "wikitpl";
+  formatVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  pages: Page[];
+  assets: Record<string, Asset>;
+  createdAt: string;
+};
+
+export type MaterialItem = {
+  id: string;
+  name: string;
+  category: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  createdAt: string;
+};
+
+export type Library = {
+  components: ComponentItem[];
+  templates: TemplateItem[];
+  materials: MaterialItem[];
+};
+
+export type ElementStyleClipboard =
+  | {
+      type: "text";
+      paragraphs: Omit<TextParagraph, "id" | "text">[];
+      role: TextRole;
+      fill: string;
+      fillOpacity: number;
+      cornerRadius: CornerRadius;
+      borderColor: string;
+      borderWidth: number;
+      borderOpacity: number;
+      paddingTop: number;
+      paddingRight: number;
+      paddingBottom: number;
+      paddingLeft: number;
+      verticalAlign: "top" | "middle" | "bottom";
+      shadow: ShadowStyle;
+      backdropBlur: number;
+    }
+  | {
+      type: "image";
+      fit: ImageFit;
+      brightness: number;
+      contrast: number;
+      saturation: number;
+      blur: number;
+      cornerRadius: CornerRadius;
+      borderColor: string;
+      borderWidth: number;
+      borderOpacity: number;
+      shadow: ShadowStyle;
+    }
+  | {
+      type: "shape";
+      fill: string;
+      fillOpacity: number;
+      cornerRadius: CornerRadius;
+      borderColor: string;
+      borderWidth: number;
+      borderOpacity: number;
+      shadow: ShadowStyle;
+    };
+
+export type ElementsClipboard = {
+  elements: Element[];
+  assets: Record<string, Asset>;
+};

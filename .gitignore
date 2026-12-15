@@ -1,0 +1,19 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# 内部协作文档，不进入仓库
+AGENTS.md
+AGI-HANDOFF.md
+
+# 临时产物
+*.log
+app-icon.png
+
+# 构建产物
+release/
