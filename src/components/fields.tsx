@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Pipette } from "lucide-react";
 import { parseColorInput } from "../store/settings";
 import { toHex } from "../lib/color";
 
@@ -76,10 +77,12 @@ export function ColorField({
   label,
   value,
   onChange,
+  onPick,
 }: {
   label?: string;
   value: string;
   onChange: (v: string) => void;
+  onPick?: () => void;
 }) {
   const [text, setText] = useState(toHex(value));
   useEffect(() => {
@@ -95,7 +98,7 @@ export function ColorField({
     }
   };
   return (
-    <label className="color-field">
+    <div className="color-field">
       {label && <span className="num-label">{label}</span>}
       <span className="color-box">
         <input
@@ -114,7 +117,17 @@ export function ColorField({
           }}
         />
       </span>
-    </label>
+      {onPick && (
+        <button
+          type="button"
+          className="eyedropper-btn"
+          title="从画布取色"
+          onClick={onPick}
+        >
+          <Pipette size={13} />
+        </button>
+      )}
+    </div>
   );
 }
 

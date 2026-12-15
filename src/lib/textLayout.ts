@@ -102,7 +102,7 @@ export function layoutParagraph(
   maxWidth: number,
 ): ParagraphLayout {
   const width = Math.max(1, maxWidth);
-  const key = `${p.fontFamily}|${p.fontSize}|${p.fontWeight}|${p.lineHeight}|${width}|${p.text}`;
+  const key = `${p.fontFamily}|${p.fontSize}|${p.fontWeight}|${p.lineHeight}|${p.align}|${width}|${p.text}`;
   const cached = cache.get(key);
   if (cached) return cached;
 

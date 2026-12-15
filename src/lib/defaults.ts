@@ -250,6 +250,9 @@ export function createImageElement(
     locked: false,
     hidden: false,
     fit: "contain",
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    aspectLocked: true,
+    mask: "none",
     brightness: 1,
     contrast: 1,
     saturation: 1,
@@ -300,7 +303,41 @@ export function createPage(name = "页面 1", width = 1920, height = 1080): Page
     height,
     background: { type: "color", color: "#FFFFFF", opacity: 1 },
     elements: [],
+    guides: { v: [], h: [] },
+    safeMargin: 0,
+    layoutGrid: {
+      enabled: false,
+      columns: 12,
+      rows: 8,
+      margin: 80,
+      gutter: 24,
+    },
   };
+}
+
+/** 兼容旧工程/旧模板：补齐新增字段的默认值 */
+export function ensurePageDefaults(page: Page): Page {
+  if (!page.guides || !Array.isArray(page.guides.v) || !Array.isArray(page.guides.h)) {
+    page.guides = { v: [], h: [] };
+  }
+  if (typeof page.safeMargin !== "number") page.safeMargin = 0;
+  if (!page.layoutGrid) {
+    page.layoutGrid = {
+      enabled: false,
+      columns: 12,
+      rows: 8,
+      margin: 80,
+      gutter: 24,
+    };
+  }
+  page.elements.forEach((el) => {
+    if (el && el.type === "image") {
+      if (!el.crop) el.crop = { x: 0, y: 0, width: 1, height: 1 };
+      if (el.aspectLocked === undefined) el.aspectLocked = true;
+      if (!el.mask) el.mask = "none";
+    }
+  });
+  return page;
 }
 
 export function createProject(mode: "single" | "multi" = "single"): Project {
@@ -329,6 +366,7 @@ export function newPageName(project: Project): string {
 
 export function clonePageWithNewIds(page: Page): Page {
   const copy = JSON.parse(JSON.stringify(page)) as Page;
+  ensurePageDefaults(copy);
   copy.id = uid("page");
   copy.elements.forEach((el) => {
     el.id = uid("el");

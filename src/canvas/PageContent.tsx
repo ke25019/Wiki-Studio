@@ -5,6 +5,7 @@ import {
   Group,
   Image as KImage,
   Layer,
+  Line,
   Rect,
   Stage,
   Text as KText,
@@ -14,6 +15,7 @@ import {
   CornerRadius,
   Element,
   ImageElement,
+  ImageMask,
   Page,
   PageBackground,
   ShadowStyle,
@@ -82,6 +84,59 @@ function roundedRectPath(
   ctx.lineTo(x, y + tl);
   if (tl > 0) ctx.quadraticCurveTo(x, y, x + tl, y);
   ctx.closePath();
+}
+
+function maskPolygonPoints(mask: ImageMask, w: number, h: number): number[] {
+  if (mask === "diamond") {
+    return [w / 2, 0, w, h / 2, w / 2, h, 0, h / 2];
+  }
+  if (mask === "triangle") {
+    return [w / 2, 0, w, h, 0, h];
+  }
+  if (mask === "star") {
+    const points: number[] = [];
+    const cx = w / 2;
+    const cy = h / 2;
+    const outerX = w / 2;
+    const outerY = h / 2;
+    const inner = 0.42;
+    for (let i = 0; i < 10; i++) {
+      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+      const k = i % 2 === 0 ? 1 : inner;
+      points.push(cx + Math.cos(angle) * outerX * k, cy + Math.sin(angle) * outerY * k);
+    }
+    return points;
+  }
+  return [];
+}
+
+function drawMaskPath(
+  ctx: Konva.Context,
+  w: number,
+  h: number,
+  mask: ImageMask,
+  radius: number[],
+) {
+  ctx.beginPath();
+  if (mask === "ellipse") {
+    ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2, false);
+    ctx.closePath();
+    return;
+  }
+  if (mask === "rounded") {
+    roundedRectPath(ctx, 0, 0, w, h, radius);
+    return;
+  }
+  const points = maskPolygonPoints(mask, w, h);
+  if (points.length >= 4) {
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) {
+      ctx.lineTo(points[i], points[i + 1]);
+    }
+    ctx.closePath();
+  } else {
+    ctx.rect(0, 0, w, h);
+  }
 }
 
 /* --------------------------- 背景图片布局计算 --------------------------- */
@@ -418,6 +473,10 @@ function ImageVisual({
     el.height,
     el.fit,
     el.assetId,
+    el.crop?.x,
+    el.crop?.y,
+    el.crop?.width,
+    el.crop?.height,
   ]);
 
   if (!image || !asset) return null;
@@ -426,52 +485,137 @@ function ImageVisual({
   const ih = asset.height;
   const w = el.width;
   const h = el.height;
+  const mask: ImageMask = el.mask ?? "none";
+  const crop = el.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+  const sx = Math.max(0, Math.min(Math.max(0, iw - 1), crop.x * iw));
+  const sy = Math.max(0, Math.min(Math.max(0, ih - 1), crop.y * ih));
+  const sw = Math.max(1, Math.min(iw - sx, Math.max(0.01, crop.width || 1) * iw));
+  const sh = Math.max(1, Math.min(ih - sy, Math.max(0.01, crop.height || 1) * ih));
 
+  let geometry = {
+    x: 0,
+    y: 0,
+    width: w,
+    height: h,
+    cropX: sx,
+    cropY: sy,
+    cropWidth: sw,
+    cropHeight: sh,
+  };
   if (el.fit === "cover") {
-    const s = Math.max(w / iw, h / ih);
+    const s = Math.max(w / sw, h / sh);
     const cw = w / s;
     const ch = h / s;
-    return (
-      <KImage
-        ref={imageRef}
-        image={image}
+    geometry = {
+      x: 0,
+      y: 0,
+      width: w,
+      height: h,
+      cropX: sx + (sw - cw) / 2,
+      cropY: sy + (sh - ch) / 2,
+      cropWidth: cw,
+      cropHeight: ch,
+    };
+  } else if (el.fit === "contain") {
+    const s = Math.min(w / sw, h / sh);
+    const dw = sw * s;
+    const dh = sh * s;
+    geometry = {
+      x: (w - dw) / 2,
+      y: (h - dh) / 2,
+      width: dw,
+      height: dh,
+      cropX: sx,
+      cropY: sy,
+      cropWidth: sw,
+      cropHeight: sh,
+    };
+  }
+
+  const imageNode = (
+    <KImage
+      ref={imageRef}
+      image={image}
+      {...geometry}
+      cornerRadius={mask === "none" ? radius : undefined}
+      {...(mask === "none" ? shadow : {})}
+      listening={false}
+    />
+  );
+  const borderNode =
+    el.borderWidth > 0 ? (
+      <Rect
         x={0}
         y={0}
         width={w}
         height={h}
-        cropX={(iw - cw) / 2}
-        cropY={(ih - ch) / 2}
-        cropWidth={cw}
-        cropHeight={ch}
+        stroke={withAlpha(el.borderColor, el.borderOpacity)}
+        strokeWidth={el.borderWidth}
         cornerRadius={radius}
-        {...shadow}
         listening={false}
       />
+    ) : null;
+
+  if (mask === "none") {
+    return (
+      <>
+        {imageNode}
+        {borderNode}
+      </>
     );
   }
-  let dw = w;
-  let dh = h;
-  let dx = 0;
-  let dy = 0;
-  if (el.fit === "contain") {
-    const s = Math.min(w / iw, h / ih);
-    dw = iw * s;
-    dh = ih * s;
-    dx = (w - dw) / 2;
-    dy = (h - dh) / 2;
+
+  let maskBorder: React.ReactNode = null;
+  if (el.borderWidth > 0) {
+    const stroke = withAlpha(el.borderColor, el.borderOpacity);
+    if (mask === "ellipse") {
+      maskBorder = (
+        <Ellipse
+          x={w / 2}
+          y={h / 2}
+          radiusX={w / 2}
+          radiusY={h / 2}
+          stroke={stroke}
+          strokeWidth={el.borderWidth}
+          listening={false}
+        />
+      );
+    } else if (mask === "rounded") {
+      maskBorder = (
+        <Rect
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          cornerRadius={radius}
+          stroke={stroke}
+          strokeWidth={el.borderWidth}
+          listening={false}
+        />
+      );
+    } else {
+      maskBorder = (
+        <Line
+          points={maskPolygonPoints(mask, w, h)}
+          closed
+          stroke={stroke}
+          strokeWidth={el.borderWidth}
+          listening={false}
+        />
+      );
+    }
   }
+
   return (
-    <KImage
-      ref={imageRef}
-      image={image}
-      x={dx}
-      y={dy}
-      width={dw}
-      height={dh}
-      cornerRadius={radius}
-      {...shadow}
-      listening={false}
-    />
+    <>
+      <Group
+        listening={false}
+        clipFunc={(ctx) => drawMaskPath(ctx, w, h, mask, radius)}
+      >
+        {imageNode}
+      </Group>
+      {maskBorder}
+    </>
   );
 }
 
@@ -546,7 +690,7 @@ const ElementView = React.memo(function ElementView({
       x={el.x}
       y={el.y}
       rotation={el.rotation}
-      opacity={el.opacity}
+      opacity={el.type === "image" ? el.opacity : 1}
       draggable={!!interactive && !el.locked}
       listening={!!interactive}
       onMouseDown={(e) => {

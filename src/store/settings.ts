@@ -1,4 +1,10 @@
 import { create } from "zustand";
+import {
+  DEFAULT_SHORTCUTS,
+  SHORTCUT_DEFS,
+  type ShortcutId,
+  type ShortcutMap,
+} from "../lib/shortcuts";
 
 export type ThemeMode = "light" | "dark" | "system";
 
@@ -15,8 +21,7 @@ export type AppSettings = {
   themeMode: ThemeMode;
   customEnabled: boolean;
   custom: CustomColors;
-  shortcutStyleCopy: string;
-  shortcutStylePaste: string;
+  shortcuts: ShortcutMap;
 };
 
 export const DEFAULT_CUSTOM: CustomColors = {
@@ -30,28 +35,49 @@ export const DEFAULT_CUSTOM: CustomColors = {
 
 const SETTINGS_KEY = "wikistudio.settings.v1";
 
+function loadShortcuts(
+  parsed: Partial<AppSettings> & {
+    shortcutStyleCopy?: string;
+    shortcutStylePaste?: string;
+  },
+): ShortcutMap {
+  const shortcuts: ShortcutMap = { ...DEFAULT_SHORTCUTS };
+  if (parsed.shortcuts && typeof parsed.shortcuts === "object") {
+    SHORTCUT_DEFS.forEach((def) => {
+      const value = parsed.shortcuts?.[def.id];
+      if (typeof value === "string" && value.trim()) shortcuts[def.id] = value;
+    });
+  } else {
+    // 兼容旧版本的设置
+    if (parsed.shortcutStyleCopy) shortcuts.copyStyle = parsed.shortcutStyleCopy;
+    if (parsed.shortcutStylePaste) shortcuts.pasteStyle = parsed.shortcutStylePaste;
+  }
+  return shortcuts;
+}
+
 function load(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      const parsed = JSON.parse(raw) as Partial<AppSettings> & {
+        shortcutStyleCopy?: string;
+        shortcutStylePaste?: string;
+      };
       return {
         themeMode: parsed.themeMode ?? "light",
         customEnabled: parsed.customEnabled ?? false,
         custom: { ...DEFAULT_CUSTOM, ...(parsed.custom ?? {}) },
-        shortcutStyleCopy: parsed.shortcutStyleCopy ?? "Ctrl+Shift+C",
-        shortcutStylePaste: parsed.shortcutStylePaste ?? "Ctrl+Shift+V",
+        shortcuts: loadShortcuts(parsed),
       };
     }
   } catch {
-    /* ignore */
+    /* 忽略损坏的设置 */
   }
   return {
     themeMode: "light",
     customEnabled: false,
     custom: { ...DEFAULT_CUSTOM },
-    shortcutStyleCopy: "Ctrl+Shift+C",
-    shortcutStylePaste: "Ctrl+Shift+V",
+    shortcuts: { ...DEFAULT_SHORTCUTS },
   };
 }
 
@@ -60,6 +86,9 @@ type SettingsState = AppSettings & {
   setCustomEnabled: (v: boolean) => void;
   setCustomColor: (key: keyof CustomColors, value: string) => void;
   resetCustom: () => void;
+  setShortcut: (id: ShortcutId, combo: string) => void;
+  resetShortcut: (id: ShortcutId) => void;
+  resetShortcuts: () => void;
 };
 
 function persist(state: AppSettings) {
@@ -70,8 +99,7 @@ function persist(state: AppSettings) {
         themeMode: state.themeMode,
         customEnabled: state.customEnabled,
         custom: state.custom,
-        shortcutStyleCopy: state.shortcutStyleCopy,
-        shortcutStylePaste: state.shortcutStylePaste,
+        shortcuts: state.shortcuts,
       }),
     );
   } catch {
@@ -97,6 +125,23 @@ export const useSettings = create<SettingsState>((set, get) => ({
   resetCustom: () => {
     set({ custom: { ...DEFAULT_CUSTOM } });
     persist({ ...get(), custom: { ...DEFAULT_CUSTOM } });
+  },
+  setShortcut: (id, combo) => {
+    const shortcuts = { ...get().shortcuts, [id]: combo };
+    set({ shortcuts });
+    persist({ ...get(), shortcuts });
+  },
+  resetShortcut: (id) => {
+    const def = SHORTCUT_DEFS.find((d) => d.id === id);
+    if (!def) return;
+    const shortcuts = { ...get().shortcuts, [id]: def.defaultCombo };
+    set({ shortcuts });
+    persist({ ...get(), shortcuts });
+  },
+  resetShortcuts: () => {
+    const shortcuts = { ...DEFAULT_SHORTCUTS };
+    set({ shortcuts });
+    persist({ ...get(), shortcuts });
   },
 }));
 

@@ -10,10 +10,11 @@ import {
   Image as ImageIcon,
   Magnet,
   Maximize,
-  Palette,
+  Pipette,
   Redo2,
   Save,
   SaveAll,
+  Settings,
   Shapes,
   Square,
   Type,
@@ -31,6 +32,8 @@ import {
 import { readFilesAsAssets } from "../lib/imageFiles";
 import { toast } from "../store/toast";
 import { TextRole } from "../types";
+import type { SettingsTab } from "./SettingsDialog";
+import { useSettings } from "../store/settings";
 
 export type TopToolbarProps = {
   onNewProject: (mode: "single" | "multi") => void;
@@ -39,7 +42,7 @@ export type TopToolbarProps = {
   onSaveAs: () => void;
   onExportCurrent: () => void;
   onExportAll: () => void;
-  onOpenTheme: () => void;
+  onOpenSettings: (tab?: SettingsTab) => void;
 };
 
 const textRoles: { role: TextRole; label: string }[] = [
@@ -56,9 +59,11 @@ export default function TopToolbar(props: TopToolbarProps) {
   const page = useActivePage();
   const zoom = useEditor((s) => s.zoom);
   const selectedIds = useEditor((s) => s.selectedIds);
+  const shortcuts = useSettings((s) => s.shortcuts);
   const showGrid = useEditor((s) => s.showGrid);
   const snapEnabled = useEditor((s) => s.snapEnabled);
   const styleClipboard = useEditor((s) => s.styleClipboard);
+  const tool = useEditor((s) => s.tool);
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -146,6 +151,28 @@ export default function TopToolbar(props: TopToolbarProps) {
     });
   };
 
+  const toggleEyedropper = () => {
+    const s = useEditor.getState();
+    if (s.tool === "eyedropper") {
+      s.cancelEyedropper();
+      return;
+    }
+    const el = page.elements.find((e) => e.id === s.selectedIds[0]);
+    if (!el) {
+      s.startEyedropper(null);
+      toast("取色器已启用：点击画布取色并复制到剪贴板");
+      return;
+    }
+    if (el.type === "text") {
+      s.startEyedropper({ elementId: el.id, field: "textColor" });
+    } else if (el.type === "shape") {
+      s.startEyedropper({ elementId: el.id, field: "fill" });
+    } else {
+      s.startEyedropper({ elementId: el.id, field: "borderColor" });
+    }
+    toast("取色器已启用：点击画布取色并应用到选中元素");
+  };
+
   return (
     <div className="toolbar">
       <div className="toolbar-group">
@@ -157,13 +184,13 @@ export default function TopToolbar(props: TopToolbarProps) {
             多画布工程
           </MenuItem>
         </Menu>
-        <button className="tool-btn" title="打开工程 (Ctrl+O)" onClick={props.onOpen}>
+        <button className="tool-btn" title={`打开工程 (${shortcuts.open})`} onClick={props.onOpen}>
           <FolderOpen size={16} />
         </button>
-        <button className="tool-btn" title="保存 (Ctrl+S)" onClick={props.onSave}>
+        <button className="tool-btn" title={`保存 (${shortcuts.save})`} onClick={props.onSave}>
           <Save size={16} />
         </button>
-        <button className="tool-btn" title="另存为 (Ctrl+Shift+S)" onClick={props.onSaveAs}>
+        <button className="tool-btn" title={`另存为 (${shortcuts.saveAs})`} onClick={props.onSaveAs}>
           <SaveAll size={16} />
         </button>
       </div>
@@ -173,7 +200,7 @@ export default function TopToolbar(props: TopToolbarProps) {
       <div className="toolbar-group">
         <button
           className="tool-btn"
-          title="撤销 (Ctrl+Z)"
+          title={`撤销 (${shortcuts.undo})`}
           disabled={!canUndo}
           onClick={() => useEditor.getState().undo()}
         >
@@ -181,7 +208,7 @@ export default function TopToolbar(props: TopToolbarProps) {
         </button>
         <button
           className="tool-btn"
-          title="重做 (Ctrl+Y)"
+          title={`重做 (${shortcuts.redo})`}
           disabled={!canRedo}
           onClick={() => useEditor.getState().redo()}
         >
@@ -203,7 +230,7 @@ export default function TopToolbar(props: TopToolbarProps) {
           <Square size={15} />
           <span>卡片</span>
         </button>
-        <Menu label="" icon={<Shapes size={15} />} title="添加形状">
+        <Menu label="形状" icon={<Shapes size={15} />} title="添加形状">
           <MenuItem icon={<Square size={14} />} onClick={() => addShape("rect")}>
             矩形
           </MenuItem>
@@ -234,7 +261,7 @@ export default function TopToolbar(props: TopToolbarProps) {
       <div className="toolbar-group">
         <button
           className="tool-btn"
-          title="复制样式 (Ctrl+Shift+C)"
+          title={`复制样式 (${shortcuts.copyStyle})`}
           disabled={!selectedIds.length}
           onClick={() => {
             useEditor.getState().copyStyle();
@@ -246,7 +273,7 @@ export default function TopToolbar(props: TopToolbarProps) {
         </button>
         <button
           className="tool-btn"
-          title="粘贴样式 (Ctrl+Shift+V)"
+          title={`粘贴样式 (${shortcuts.pasteStyle})`}
           disabled={!selectedIds.length || !styleClipboard}
           onClick={() => useEditor.getState().pasteStyle()}
         >
@@ -267,10 +294,10 @@ export default function TopToolbar(props: TopToolbarProps) {
         <button className="tool-btn" title="放大" onClick={() => zoomAtCenter(zoom * 1.2)}>
           <ZoomIn size={16} />
         </button>
-        <button className="tool-btn" title="适应窗口 (Ctrl+0)" onClick={() => useEditor.getState().fitToWindow()}>
+        <button className="tool-btn" title={`适应窗口 (${shortcuts.fitWindow})`} onClick={() => useEditor.getState().fitToWindow()}>
           <Maximize size={15} />
         </button>
-        <button className="tool-btn text" title="100% 显示 (Ctrl+1)" onClick={() => useEditor.getState().zoomTo100()}>
+        <button className="tool-btn text" title={`100% 显示 (${shortcuts.zoom100})`} onClick={() => useEditor.getState().zoomTo100()}>
           1:1
         </button>
       </div>
@@ -292,6 +319,13 @@ export default function TopToolbar(props: TopToolbarProps) {
         >
           <Magnet size={16} />
         </button>
+        <button
+          className={`tool-btn ${tool === "eyedropper" ? "active" : ""}`}
+          title="取色器：点击画布取色（选中元素时应用到其主色）"
+          onClick={toggleEyedropper}
+        >
+          <Pipette size={16} />
+        </button>
       </div>
 
       <div className="toolbar-divider" />
@@ -305,8 +339,13 @@ export default function TopToolbar(props: TopToolbarProps) {
             批量导出所有页面 PNG
           </MenuItem>
         </Menu>
-        <button className="tool-btn" title="主题与外观" onClick={props.onOpenTheme}>
-          <Palette size={16} />
+        <button
+          className="tool-btn"
+          title="设置（外观 / 快捷键）"
+          onClick={() => props.onOpenSettings("appearance")}
+        >
+          <Settings size={16} />
+          <span>设置</span>
         </button>
       </div>
     </div>

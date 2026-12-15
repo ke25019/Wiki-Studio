@@ -16,7 +16,11 @@ export default function Modal({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        // 快捷键录制中按 Esc 只用于取消录制
+        if (document.querySelector(".shortcut-combo.recording")) return;
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

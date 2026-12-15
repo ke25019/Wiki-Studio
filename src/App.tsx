@@ -5,7 +5,9 @@ import LeftPanel from "./components/LeftPanel";
 import Workspace from "./components/Workspace";
 import RightPanel from "./components/RightPanel";
 import StatusBar from "./components/StatusBar";
-import ThemeDialog from "./components/ThemeDialog";
+import SettingsDialog, {
+  type SettingsTab,
+} from "./components/SettingsDialog";
 import { useEditor } from "./store/editor";
 import { useLibrary } from "./store/library";
 import {
@@ -23,6 +25,11 @@ import {
 } from "./lib/files";
 import { renderPageToDataUrl } from "./lib/exportImage";
 import { Project } from "./types";
+import {
+  SHORTCUT_DEFS,
+  normalizeShortcutEvent,
+} from "./lib/shortcuts";
+import { ensurePageDefaults } from "./lib/defaults";
 
 const AUTOSAVE_KEY = "wikistudio.autosave.v1";
 
@@ -70,6 +77,7 @@ function normalizeProject(raw: unknown, name: string): Project {
     if (!pg.background) {
       pg.background = { type: "color", color: "#FFFFFF", opacity: 1 };
     }
+    ensurePageDefaults(pg);
     pg.elements.forEach((el) => {
       if (el.locked === undefined) el.locked = false;
       if (el.hidden === undefined) el.hidden = false;
@@ -97,7 +105,8 @@ function normalizeProject(raw: unknown, name: string): Project {
 }
 
 export default function App() {
-  const [themeOpen, setThemeOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
   const [busy, setBusy] = useState<string | null>(null);
   const settings = useSettings();
   const toasts = useToast((s) => s.toasts);
@@ -404,9 +413,12 @@ export default function App() {
   /* 全局快捷键 */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector(".modal-overlay")) return;
       const s = useEditor.getState();
       if (e.key === "Escape") {
-        if (s.editingTextId) {
+        if (s.tool === "eyedropper") {
+          s.cancelEyedropper();
+        } else if (s.editingTextId) {
           s.commitPreview();
           s.setEditingTextId(null);
         } else if (s.selectedIds.length) {
@@ -415,92 +427,91 @@ export default function App() {
         return;
       }
       if (isTypingTarget(e.target)) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      if (ctrl && e.shiftKey && key === "c") {
+      const combo = normalizeShortcutEvent(e);
+      const shortcuts = useSettings.getState().shortcuts;
+      const matched = combo
+        ? SHORTCUT_DEFS.find((def) => shortcuts[def.id] === combo)
+        : undefined;
+      if (matched) {
         e.preventDefault();
-        s.copyStyle();
-        toast("已复制元素样式");
+        switch (matched.id) {
+          case "undo":
+            s.undo();
+            break;
+          case "redo":
+            s.redo();
+            break;
+          case "save":
+            void saveProject(false);
+            break;
+          case "saveAs":
+            void saveProject(true);
+            break;
+          case "open":
+            void openProject();
+            break;
+          case "exportCurrent":
+            void exportCurrent();
+            break;
+          case "duplicate":
+            if (s.selectedIds.length) s.duplicateSelected();
+            break;
+          case "copy":
+            if (s.selectedIds.length) s.copySelection();
+            break;
+          case "cut":
+            if (s.selectedIds.length) {
+              s.copySelection();
+              s.deleteSelected();
+            }
+            break;
+          case "paste":
+            s.pasteSelection();
+            break;
+          case "copyStyle":
+            if (s.selectedIds.length) {
+              s.copyStyle();
+              toast("已复制元素样式");
+            }
+            break;
+          case "pasteStyle":
+            if (s.styleClipboard) s.pasteStyle();
+            break;
+          case "selectAll":
+            s.selectAll();
+            break;
+          case "delete":
+            if (s.selectedIds.length) s.deleteSelected();
+            break;
+          case "fitWindow":
+            s.fitToWindow();
+            break;
+          case "zoom100":
+            s.zoomTo100();
+            break;
+          case "zoomIn":
+            s.zoomAt(s.zoom * 1.2, {
+              x: s.viewportW / 2,
+              y: s.viewportH / 2,
+            });
+            break;
+          case "zoomOut":
+            s.zoomAt(s.zoom / 1.2, {
+              x: s.viewportW / 2,
+              y: s.viewportH / 2,
+            });
+            break;
+        }
         return;
       }
-      if (ctrl && e.shiftKey && key === "v") {
-        e.preventDefault();
-        if (s.styleClipboard) s.pasteStyle();
-        return;
-      }
-      if (ctrl && e.shiftKey && key === "s") {
-        e.preventDefault();
-        void saveProject(true);
-        return;
-      }
-      if (ctrl && key === "s") {
-        e.preventDefault();
-        void saveProject(false);
-        return;
-      }
-      if (ctrl && key === "o") {
-        e.preventDefault();
-        void openProject();
-        return;
-      }
-      if (ctrl && key === "z" && !e.shiftKey) {
-        e.preventDefault();
-        s.undo();
-        return;
-      }
-      if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) {
+      // Ctrl+Shift+Z 作为重做的固定别名，兼容常见习惯
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === "z"
+      ) {
         e.preventDefault();
         s.redo();
-        return;
-      }
-      if (ctrl && key === "d") {
-        e.preventDefault();
-        s.duplicateSelected();
-        return;
-      }
-      if (ctrl && key === "c") {
-        if (s.selectedIds.length) {
-          e.preventDefault();
-          s.copySelection();
-        }
-        return;
-      }
-      if (ctrl && key === "x") {
-        if (s.selectedIds.length) {
-          e.preventDefault();
-          s.copySelection();
-          s.deleteSelected();
-        }
-        return;
-      }
-      if (ctrl && key === "v") {
-        e.preventDefault();
-        s.pasteSelection();
-        return;
-      }
-      if (ctrl && key === "a") {
-        e.preventDefault();
-        s.selectAll();
-        return;
-      }
-      if (ctrl && key === "0") {
-        e.preventDefault();
-        s.fitToWindow();
-        return;
-      }
-      if (ctrl && key === "1") {
-        e.preventDefault();
-        s.zoomTo100();
-        return;
-      }
-      if (ctrl && (key === "=" || key === "+")) {
-        e.preventDefault();
-        s.zoomAt(s.zoom * 1.2, { x: s.viewportW / 2, y: s.viewportH / 2 });
-        return;
-      }
-      if (ctrl && key === "-") {
-        e.preventDefault();
-        s.zoomAt(s.zoom / 1.2, { x: s.viewportW / 2, y: s.viewportH / 2 });
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
@@ -533,7 +544,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [saveProject, openProject]);
+  }, [saveProject, openProject, exportCurrent]);
 
   /* 阻止文件拖入时浏览器直接打开文件 */
   useEffect(() => {
@@ -547,6 +558,19 @@ export default function App() {
     };
   }, []);
 
+  /* 禁用 WebView 默认右键菜单 */
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onContextMenu, true);
+    document.addEventListener("contextmenu", onContextMenu, true);
+    return () => {
+      window.removeEventListener("contextmenu", onContextMenu, true);
+      document.removeEventListener("contextmenu", onContextMenu, true);
+    };
+  }, []);
+
   return (
     <div className="app">
       <TitleBar />
@@ -557,7 +581,10 @@ export default function App() {
         onSaveAs={() => void saveProject(true)}
         onExportCurrent={() => void exportCurrent()}
         onExportAll={() => void exportAll()}
-        onOpenTheme={() => setThemeOpen(true)}
+        onOpenSettings={(tab) => {
+          if (tab) setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
       />
       <div className="main-row">
         <LeftPanel />
@@ -565,7 +592,12 @@ export default function App() {
         <RightPanel />
       </div>
       <StatusBar />
-      {themeOpen && <ThemeDialog onClose={() => setThemeOpen(false)} />}
+      {settingsOpen && (
+        <SettingsDialog
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {busy && (
         <div className="busy-overlay">
           <div className="busy-card">{busy}</div>

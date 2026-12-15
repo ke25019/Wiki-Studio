@@ -17,6 +17,7 @@ import {
   cloneElement,
   createPage,
   createProject,
+  ensurePageDefaults,
   newPageName,
   uid,
 } from "../lib/defaults";
@@ -38,6 +39,14 @@ function activePage(project: Project): Page {
   );
 }
 
+export type ColorPickTarget =
+  | {
+      elementId: string;
+      field: "fill" | "borderColor" | "textColor";
+    }
+  | { pageId: string; field: "background" }
+  | null;
+
 export type EditorState = {
   project: Project;
   filePath: string | null;
@@ -56,6 +65,9 @@ export type EditorState = {
   editingTextId: string | null;
   viewportW: number;
   viewportH: number;
+  tool: "select" | "eyedropper";
+  pickTarget: ColorPickTarget;
+  lastPickedColor: string | null;
 
   replaceProject: (project: Project, filePath?: string | null) => void;
   newProject: (mode?: "single" | "multi") => void;
@@ -107,6 +119,10 @@ export type EditorState = {
     align: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom",
   ) => void;
   distributeSelection: (axis: "h" | "v") => void;
+  matchSelectionSize: (axis: "w" | "h") => void;
+  startEyedropper: (target: ColorPickTarget) => void;
+  cancelEyedropper: () => void;
+  applyPickedColor: (color: string) => void;
 
   beginPreview: () => void;
   applyPreview: (fn: (draft: Project) => void) => void;
@@ -176,8 +192,12 @@ export const useEditor = create<EditorState>((set, get) => {
     editingTextId: null,
     viewportW: 1000,
     viewportH: 700,
+    tool: "select",
+    pickTarget: null,
+    lastPickedColor: null,
 
     replaceProject: (project, filePath = null) => {
+      project.pages.forEach((pg) => ensurePageDefaults(pg));
       set({
         project,
         filePath,
@@ -643,6 +663,7 @@ export const useEditor = create<EditorState>((set, get) => {
         if (el && el.type === "image") {
           el.assetId = asset.id;
           el.name = asset.name;
+          el.crop = { x: 0, y: 0, width: 1, height: 1 };
         }
       });
     },
@@ -889,6 +910,84 @@ export const useEditor = create<EditorState>((set, get) => {
           else el.y = center - el.height / 2;
         });
       });
+    },
+
+    matchSelectionSize: (axis) => {
+      const s = get();
+      const ids = s.selectedIds;
+      if (ids.length < 2) return;
+      const first = activePage(s.project).elements.find(
+        (e) => e.id === ids[0],
+      );
+      if (!first) return;
+      mutate((p) => {
+        activePage(p).elements.forEach((el) => {
+          if (ids.includes(el.id) && !el.locked) {
+            if (axis === "w") el.width = first.width;
+            else el.height = first.height;
+          }
+        });
+      });
+    },
+
+    startEyedropper: (target) => {
+      set({ tool: "eyedropper", pickTarget: target });
+    },
+
+    cancelEyedropper: () => {
+      set({ tool: "select", pickTarget: null });
+    },
+
+    applyPickedColor: (color) => {
+      const s = get();
+      const target = s.pickTarget;
+      let applied = false;
+      if (target && "elementId" in target) {
+        if (activePage(s.project).elements.some((e) => e.id === target.elementId)) {
+          mutate((p) => {
+            const pg = activePage(p);
+            const el = pg.elements.find((e) => e.id === target.elementId);
+            if (!el) return;
+            if (el.type === "text") {
+              if (target.field === "textColor") {
+                el.paragraphs.forEach((para) => (para.color = color));
+              } else if (target.field === "fill") {
+                el.fill = color;
+              } else if (target.field === "borderColor") {
+                el.borderColor = color;
+              }
+            } else if (el.type === "shape") {
+              if (target.field === "fill") el.fill = color;
+              else if (target.field === "borderColor") el.borderColor = color;
+            } else if (el.type === "image") {
+              if (target.field === "borderColor") el.borderColor = color;
+            }
+          });
+          applied = true;
+        }
+      } else if (target && "pageId" in target) {
+        const pg = s.project.pages.find((x) => x.id === target.pageId);
+        if (pg) {
+          mutate((p) => {
+            const page = p.pages.find((x) => x.id === target.pageId);
+            if (!page) return;
+            if (page.background.type === "color") {
+              page.background.color = color;
+            } else {
+              page.background = { type: "color", color, opacity: 1 };
+            }
+          });
+          applied = true;
+        }
+      }
+      set({ tool: "select", pickTarget: null, lastPickedColor: color });
+      if (!applied) {
+        try {
+          void navigator.clipboard?.writeText(color);
+        } catch {
+          /* 剪贴板不可用时忽略 */
+        }
+      }
     },
 
     beginPreview: () => {

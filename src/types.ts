@@ -2,6 +2,22 @@ export type CornerRadius = { tl: number; tr: number; br: number; bl: number };
 
 export type ImageFit = "contain" | "cover" | "stretch";
 
+export type ImageMask =
+  | "none"
+  | "rounded"
+  | "ellipse"
+  | "diamond"
+  | "triangle"
+  | "star";
+
+/** 非破坏性裁剪：使用原图的比例坐标（0~1） */
+export type ImageCrop = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type ShadowStyle = {
   enabled: boolean;
   color: string;
@@ -92,6 +108,9 @@ export type ImageElement = {
   locked: boolean;
   hidden: boolean;
   fit: ImageFit;
+  crop: ImageCrop;
+  aspectLocked: boolean;
+  mask: ImageMask;
   brightness: number;
   contrast: number;
   saturation: number;
@@ -139,6 +158,15 @@ export type Page = {
   height: number;
   background: PageBackground;
   elements: Element[];
+  guides: { v: number[]; h: number[] };
+  safeMargin: number;
+  layoutGrid: {
+    enabled: boolean;
+    columns: number;
+    rows: number;
+    margin: number;
+    gutter: number;
+  };
 };
 
 export type Asset = {

@@ -1,6 +1,6 @@
 [package]
 name = "wiki-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Wiki Studio - 本地 Wiki 图片编辑与排版工具"
 authors = ["Wiki Studio"]
 license = "PolyForm-Noncommercial-1.0.0"

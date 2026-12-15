@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import Konva from "konva";
-import { Layer, Line, Rect, Stage, Transformer } from "react-konva";
+import { Group, Layer, Line, Rect, Stage, Transformer } from "react-konva";
 import {
   PageContent,
   type ElementHandlers,
@@ -14,6 +14,9 @@ import {
 import { getActivePage, useActivePage, useEditor } from "../store/editor";
 import { computeSnap, type SnapGuide } from "../lib/snap";
 import TextEditor from "./TextEditor";
+import { computeLayoutGridRects } from "../lib/layout";
+import { renderPageToDataUrl } from "../lib/exportImage";
+import { toast } from "../store/toast";
 
 let checkerDataUrl: string | null = null;
 function getCheckerDataUrl(): string {
@@ -46,6 +49,7 @@ export default function Workspace() {
   const setViewport = useEditor((s) => s.setViewport);
   const setZoomAt = useEditor((s) => s.zoomAt);
   const setPan = useEditor((s) => s.setPan);
+  const tool = useEditor((s) => s.tool);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -159,11 +163,11 @@ export default function Workspace() {
       .filter((n): n is Konva.Group => !!n)
       .filter((n) => {
         const el = page.elements.find((e) => e.id === n.id());
-        return el && !el.locked && !el.hidden;
+        return el && !el.locked && !el.hidden && tool === "select";
       });
     tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
-  }, [selectedIds, page, zoom]);
+  }, [selectedIds, page, zoom, tool]);
 
   // 页面内容变化后，确保 Transformer 仍然绑定有效的节点
   useEffect(() => {
@@ -298,7 +302,12 @@ export default function Workspace() {
 
   const onPointerDown = (e: React.PointerEvent) => {
     const target = e.target as HTMLElement;
-    if (target.closest(".no-pan")) return;
+    if (target.closest(".no-pan, .text-editor")) return;
+    if (tool === "eyedropper" && e.button === 0) {
+      e.preventDefault();
+      void pickColorAt(e.clientX, e.clientY);
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && spaceDown)) {
       e.preventDefault();
       panning.current = true;
@@ -355,13 +364,69 @@ export default function Workspace() {
   }
 
   const ext = 2000 / zoom;
+  const layoutRects = useMemo(() => computeLayoutGridRects(page), [page]);
+  const pageGuides = page.guides ?? { v: [], h: [] };
+
+  async function pickColorAt(clientX: number, clientY: number) {
+    const s = useEditor.getState();
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const px = (clientX - rect.left - s.pan.x) / s.zoom;
+    const py = (clientY - rect.top - s.pan.y) / s.zoom;
+    if (px < 0 || py < 0 || px >= page.width || py >= page.height) {
+      toast("请点击画布内部取色", "error");
+      s.cancelEyedropper();
+      return;
+    }
+    try {
+      const dataUrl = await renderPageToDataUrl(page, s.project.assets, 1);
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = page.width;
+      canvas.height = page.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("无法创建取色画布");
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(
+        Math.max(0, Math.min(page.width - 1, Math.floor(px))),
+        Math.max(0, Math.min(page.height - 1, Math.floor(py))),
+        1,
+        1,
+      ).data;
+      if (data[3] === 0) {
+        toast("该位置是透明区域，未取到颜色", "error");
+        s.cancelEyedropper();
+        return;
+      }
+      const hex =
+        "#" +
+        [data[0], data[1], data[2]]
+          .map((n) => n.toString(16).padStart(2, "0"))
+          .join("")
+          .toUpperCase();
+      const target = s.pickTarget;
+      s.applyPickedColor(hex);
+      toast(
+        target
+          ? `已取色并应用：${hex}`
+          : `已取色：${hex}（已复制到剪贴板）`,
+        "success",
+      );
+    } catch (err) {
+      toast(`取色失败：${(err as Error).message}`, "error");
+      useEditor.getState().cancelEyedropper();
+    }
+  }
 
   return (
     <div
       ref={containerRef}
       className="workspace"
       style={{
-        cursor: spaceDown ? "grab" : "default",
+        cursor: tool === "eyedropper" ? "crosshair" : spaceDown ? "grab" : "default",
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -377,12 +442,12 @@ export default function Workspace() {
         scaleX={zoom}
         scaleY={zoom}
         onMouseDown={(e) => {
-          if (e.target === e.target.getStage()) {
+          if (tool === "select" && e.target === e.target.getStage()) {
             useEditor.getState().setSelected([]);
           }
         }}
         onTouchStart={(e) => {
-          if (e.target === e.target.getStage()) {
+          if (tool === "select" && e.target === e.target.getStage()) {
             useEditor.getState().setSelected([]);
           }
         }}
@@ -406,10 +471,90 @@ export default function Workspace() {
           <PageContent
             page={page}
             assets={assets}
-            interactive
+            interactive={tool === "select"}
             handlers={handlers}
           />
           {gridLines}
+          {layoutRects.columns.length > 0 && layoutRects.rows.length > 0 && (
+            <Group listening={false}>
+              {layoutRects.columns.map((col) =>
+                layoutRects.rows.map((row) => (
+                  <Rect
+                    key={`layout-${col.x}-${row.y}`}
+                    x={col.x}
+                    y={row.y}
+                    width={col.width}
+                    height={row.height}
+                    fill="rgba(184,144,74,0.06)"
+                    stroke="rgba(184,144,74,0.28)"
+                    strokeWidth={1 / zoom}
+                  />
+                )),
+              )}
+            </Group>
+          )}
+          {page.safeMargin > 0 && (
+            <Rect
+              x={page.safeMargin}
+              y={page.safeMargin}
+              width={Math.max(0, page.width - page.safeMargin * 2)}
+              height={Math.max(0, page.height - page.safeMargin * 2)}
+              stroke="#E07A5F"
+              strokeWidth={1.5 / zoom}
+              dash={[8 / zoom, 6 / zoom]}
+              listening={false}
+            />
+          )}
+          {pageGuides.v.map((pos, i) => (
+            <Line
+              key={`page-guide-v-${i}`}
+              x={pos}
+              y={0}
+              points={[0, -20 / zoom, 0, page.height + 20 / zoom]}
+              stroke="#2F9E8F"
+              strokeWidth={1.5 / zoom}
+              hitStrokeWidth={12 / zoom}
+              draggable={tool === "select"}
+              listening={tool === "select"}
+              dragBoundFunc={(p) => ({ x: p.x, y: 0 })}
+              onDragEnd={(e) => {
+                const value = Math.round(e.target.x() * 10) / 10;
+                useEditor.getState().updatePage(page.id, (pg) => {
+                  if (pg.guides?.v[i] !== undefined) pg.guides.v[i] = value;
+                });
+              }}
+              onDblClick={() => {
+                useEditor.getState().updatePage(page.id, (pg) => {
+                  pg.guides?.v.splice(i, 1);
+                });
+              }}
+            />
+          ))}
+          {pageGuides.h.map((pos, i) => (
+            <Line
+              key={`page-guide-h-${i}`}
+              x={0}
+              y={pos}
+              points={[-20 / zoom, 0, page.width + 20 / zoom, 0]}
+              stroke="#2F9E8F"
+              strokeWidth={1.5 / zoom}
+              hitStrokeWidth={12 / zoom}
+              draggable={tool === "select"}
+              listening={tool === "select"}
+              dragBoundFunc={(p) => ({ x: 0, y: p.y })}
+              onDragEnd={(e) => {
+                const value = Math.round(e.target.y() * 10) / 10;
+                useEditor.getState().updatePage(page.id, (pg) => {
+                  if (pg.guides?.h[i] !== undefined) pg.guides.h[i] = value;
+                });
+              }}
+              onDblClick={() => {
+                useEditor.getState().updatePage(page.id, (pg) => {
+                  pg.guides?.h.splice(i, 1);
+                });
+              }}
+            />
+          ))}
           {guides.map((g, i) =>
             g.orientation === "v" ? (
               <Line
@@ -434,7 +579,11 @@ export default function Workspace() {
           <Transformer
             ref={trRef}
             rotateEnabled
-            keepRatio={selectedEl?.type === "image"}
+            keepRatio={
+              selectedEl?.type === "image"
+                ? selectedEl.aspectLocked !== false
+                : false
+            }
             rotationSnaps={[0, 45, 90, 135, 180, 225, 270, 315]}
             rotationSnapTolerance={6}
             anchorSize={9 / zoom}

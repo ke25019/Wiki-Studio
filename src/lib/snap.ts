@@ -1,4 +1,5 @@
 import { Element, Page } from "../types";
+import { computeLayoutSnapLines } from "./layout";
 
 export type SnapGuide = { orientation: "v" | "h"; position: number };
 
@@ -59,6 +60,8 @@ export function computeSnap(input: SnapInput): SnapOutput {
 
   // X 轴：画布边缘 / 画布中心 / 其他元素边缘与中心
   const xTargets: number[] = [0, page.width / 2, page.width];
+  const layoutLines = computeLayoutSnapLines(page);
+  xTargets.push(...layoutLines.xs);
   others.forEach((e) => {
     xTargets.push(e.x, e.x + e.width / 2, e.x + e.width);
   });
@@ -87,6 +90,7 @@ export function computeSnap(input: SnapInput): SnapOutput {
 
   // Y 轴
   const yTargets: number[] = [0, page.height / 2, page.height];
+  yTargets.push(...layoutLines.ys);
   others.forEach((e) => {
     yTargets.push(e.y, e.y + e.height / 2, e.y + e.height);
   });

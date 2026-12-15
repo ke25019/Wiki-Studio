@@ -45,7 +45,9 @@ import Modal from "./Modal";
 import {
   CornerRadius,
   Element,
+  ImageCrop,
   ImageElement,
+  ImageMask,
   PageBackground,
   ShadowStyle,
   ShapeElement,
@@ -444,6 +446,8 @@ function ElementProps({ el }: { el: Element }) {
   const duplicateSelected = useEditor((s) => s.duplicateSelected);
   const deleteSelected = useEditor((s) => s.deleteSelected);
   const moveSelectedToPage = useEditor((s) => s.moveSelectedToPage);
+  const matchSelectionSize = useEditor((s) => s.matchSelectionSize);
+  const startEyedropper = useEditor((s) => s.startEyedropper);
   const project = useEditor((s) => s.project);
   const activePage = useActivePage();
   const [moveOpen, setMoveOpen] = useState(false);
@@ -498,6 +502,29 @@ function ElementProps({ el }: { el: Element }) {
         : shapePresets;
 
   const asset = isImage ? project.assets[(el as ImageElement).assetId] : null;
+  const imageCrop: ImageCrop =
+    el.type === "image"
+      ? el.crop ?? { x: 0, y: 0, width: 1, height: 1 }
+      : { x: 0, y: 0, width: 1, height: 1 };
+
+  const pickElementColor = (
+    field: "fill" | "borderColor" | "textColor",
+  ) => startEyedropper({ elementId: el.id, field });
+
+  const setImageCrop = (patch: Partial<ImageCrop>, isLive = false) => {
+    const apply = (d: Element) => {
+      if (d.type !== "image") return;
+      const c = d.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+      const next = { ...c, ...patch };
+      next.width = Math.min(1, Math.max(0.01, next.width));
+      next.height = Math.min(1, Math.max(0.01, next.height));
+      next.x = Math.min(1 - next.width, Math.max(0, next.x));
+      next.y = Math.min(1 - next.height, Math.max(0, next.y));
+      d.crop = next;
+    };
+    if (isLive) live(apply);
+    else updateEl(apply);
+  };
 
   return (
     <div className="props">
@@ -556,13 +583,15 @@ function ElementProps({ el }: { el: Element }) {
           <NumberField label="高" value={el.height} min={4} onChange={(v) => updateEl((d) => void (d.height = v))} />
           <NumberField label="旋转" value={el.rotation} step={0.5} onChange={(v) => updateEl((d) => void (d.rotation = v))} />
         </Grid2>
-        <SliderField
-          label="元素透明度"
-          value={el.opacity}
-          onBegin={begin}
-          onEnd={commit}
-          onChange={(v) => live((d) => void (d.opacity = v))}
-        />
+        {el.type === "image" && (
+          <SliderField
+            label="元素透明度"
+            value={el.opacity}
+            onBegin={begin}
+            onEnd={commit}
+            onChange={(v) => live((d) => void (d.opacity = v))}
+          />
+        )}
       </Section>
 
       {isText && firstParagraph && (
@@ -635,6 +664,7 @@ function ElementProps({ el }: { el: Element }) {
             label="文字颜色"
             value={firstParagraph.color}
             onChange={(v) => applyAllParagraphs((p) => void (p.color = v))}
+            onPick={() => pickElementColor("textColor")}
           />
           <SliderField
             label="文字透明度"
@@ -685,6 +715,7 @@ function ElementProps({ el }: { el: Element }) {
             label="背景颜色"
             value={el.fill}
             onChange={(v) => updateEl((d) => { if (d.type === "text") d.fill = v; })}
+            onPick={() => pickElementColor("fill")}
           />
           <SliderField
             label="背景不透明度"
@@ -697,6 +728,7 @@ function ElementProps({ el }: { el: Element }) {
             label="边框颜色"
             value={el.borderColor}
             onChange={(v) => updateEl((d) => void (d.borderColor = v))}
+            onPick={() => pickElementColor("borderColor")}
           />
           <Grid2>
             <NumberField label="边框粗细" value={el.borderWidth} min={0} max={100} onChange={(v) => updateEl((d) => void (d.borderWidth = v))} />
@@ -794,10 +826,43 @@ function ElementProps({ el }: { el: Element }) {
               }
             />
           </label>
+          <ToggleRow
+            label="锁定宽高比（关闭后可自由拉伸缩放）"
+            checked={el.aspectLocked !== false}
+            onChange={(v) =>
+              updateEl((d) => {
+                if (d.type === "image") {
+                  d.aspectLocked = v;
+                  if (!v) d.fit = "stretch";
+                  else if (d.fit === "stretch") d.fit = "contain";
+                }
+              })
+            }
+          />
+          <label className="select-row">
+            <span>形状蒙版</span>
+            <select
+              className="mini-select wide"
+              value={el.mask ?? "none"}
+              onChange={(e) =>
+                updateEl((d) => {
+                  if (d.type === "image") d.mask = e.target.value as ImageMask;
+                })
+              }
+            >
+              <option value="none">无</option>
+              <option value="rounded">圆角矩形</option>
+              <option value="ellipse">椭圆</option>
+              <option value="diamond">菱形</option>
+              <option value="triangle">三角形</option>
+              <option value="star">星形</option>
+            </select>
+          </label>
           <ColorField
             label="边框颜色"
             value={el.borderColor}
             onChange={(v) => updateEl((d) => void (d.borderColor = v))}
+            onPick={() => pickElementColor("borderColor")}
           />
           <Grid2>
             <NumberField label="边框粗细" value={el.borderWidth} min={0} max={100} onChange={(v) => updateEl((d) => void (d.borderWidth = v))} />
@@ -813,6 +878,75 @@ function ElementProps({ el }: { el: Element }) {
               })
             }
           />
+        </Section>
+      )}
+
+      {el.type === "image" && (
+        <Section
+          title="图片裁剪"
+          right={
+            <button
+              className="btn tiny"
+              onClick={() =>
+                updateEl((d) => {
+                  if (d.type === "image") {
+                    d.crop = { x: 0, y: 0, width: 1, height: 1 };
+                  }
+                })
+              }
+            >
+              重置裁剪
+            </button>
+          }
+        >
+          <p className="muted small-text">
+            按原图比例非破坏性裁剪，原始图片文件不会被修改。
+          </p>
+          <SliderField
+            label="裁剪左边界"
+            value={imageCrop.x}
+            min={0}
+            max={Math.max(0, 1 - imageCrop.width)}
+            step={0.005}
+            onBegin={begin}
+            onEnd={commit}
+            onChange={(v) => setImageCrop({ x: v }, true)}
+          />
+          <SliderField
+            label="裁剪上边界"
+            value={imageCrop.y}
+            min={0}
+            max={Math.max(0, 1 - imageCrop.height)}
+            step={0.005}
+            onBegin={begin}
+            onEnd={commit}
+            onChange={(v) => setImageCrop({ y: v }, true)}
+          />
+          <SliderField
+            label="裁剪宽度"
+            value={imageCrop.width}
+            min={0.01}
+            max={1 - imageCrop.x}
+            step={0.005}
+            onBegin={begin}
+            onEnd={commit}
+            onChange={(v) => setImageCrop({ width: v }, true)}
+          />
+          <SliderField
+            label="裁剪高度"
+            value={imageCrop.height}
+            min={0.01}
+            max={1 - imageCrop.y}
+            step={0.005}
+            onBegin={begin}
+            onEnd={commit}
+            onChange={(v) => setImageCrop({ height: v }, true)}
+          />
+          <p className="muted small-text">
+            当前裁剪区域：左 {Math.round(imageCrop.x * 100)}% · 上{" "}
+            {Math.round(imageCrop.y * 100)}% · 宽 {Math.round(imageCrop.width * 100)}% · 高{" "}
+            {Math.round(imageCrop.height * 100)}%
+          </p>
         </Section>
       )}
 
@@ -906,6 +1040,7 @@ function ElementProps({ el }: { el: Element }) {
             label="填充颜色"
             value={el.fill}
             onChange={(v) => updateEl((d) => { if (d.type === "shape") d.fill = v; })}
+            onPick={() => pickElementColor("fill")}
           />
           <SliderField
             label="填充不透明度"
@@ -918,6 +1053,7 @@ function ElementProps({ el }: { el: Element }) {
             label="边框颜色"
             value={el.borderColor}
             onChange={(v) => updateEl((d) => void (d.borderColor = v))}
+            onPick={() => pickElementColor("borderColor")}
           />
           <Grid2>
             <NumberField label="边框粗细" value={el.borderWidth} min={0} max={100} onChange={(v) => updateEl((d) => void (d.borderWidth = v))} />
@@ -972,6 +1108,25 @@ function ElementProps({ el }: { el: Element }) {
           </button>
           <button className="tool-btn" title="垂直等距分布" onClick={() => distributeSelection("v")}>
             <AlignVerticalSpaceAround size={17} />
+          </button>
+        </div>
+        <div className="sub-title">
+          相同尺寸（需选中 2 个以上元素，以第一个选中的元素为准）
+        </div>
+        <div className="btn-row">
+          <button
+            className="btn small"
+            disabled={selectedIds.length < 2}
+            onClick={() => matchSelectionSize("w")}
+          >
+            相同宽度
+          </button>
+          <button
+            className="btn small"
+            disabled={selectedIds.length < 2}
+            onClick={() => matchSelectionSize("h")}
+          >
+            相同高度
           </button>
         </div>
         <div className="sub-title">图层顺序</div>
@@ -1048,10 +1203,54 @@ function CanvasTab() {
   const setPageBackground = useEditor((s) => s.setPageBackground);
   const setBackgroundImage = useEditor((s) => s.setBackgroundImage);
   const replaceBackgroundImage = useEditor((s) => s.replaceBackgroundImage);
+  const updatePage = useEditor((s) => s.updatePage);
+  const startEyedropper = useEditor((s) => s.startEyedropper);
   const bgInputRef = useRef<HTMLInputElement>(null);
 
   const bg: PageBackground = page.background;
   const bgAsset = bg.type === "image" ? project.assets[bg.assetId] : null;
+  const guides = page.guides ?? { v: [], h: [] };
+  const layout = page.layoutGrid ?? {
+    enabled: false,
+    columns: 12,
+    rows: 8,
+    margin: 80,
+    gutter: 24,
+  };
+
+  const updateGuides = (
+    fn: (g: { v: number[]; h: number[] }) => void,
+  ) => {
+    updatePage(page.id, (pg) => {
+      if (!pg.guides) pg.guides = { v: [], h: [] };
+      fn(pg.guides);
+    });
+  };
+  const addGuide = (axis: "v" | "h") => {
+    updateGuides((g) => {
+      g[axis].push(
+        axis === "v"
+          ? Math.round(page.width / 2)
+          : Math.round(page.height / 2),
+      );
+    });
+  };
+  const updateLayout = (
+    fn: (g: NonNullable<typeof page.layoutGrid>) => void,
+  ) => {
+    updatePage(page.id, (pg) => {
+      if (!pg.layoutGrid) {
+        pg.layoutGrid = {
+          enabled: false,
+          columns: 12,
+          rows: 8,
+          margin: 80,
+          gutter: 24,
+        };
+      }
+      fn(pg.layoutGrid);
+    });
+  };
 
   const begin = () => useEditor.getState().beginPreview();
   const commit = () => useEditor.getState().commitPreview();
@@ -1200,6 +1399,9 @@ function CanvasTab() {
               label="背景颜色"
               value={bg.color}
               onChange={(v) => setPageBackground({ ...bg, color: v })}
+              onPick={() =>
+                startEyedropper({ pageId: page.id, field: "background" })
+              }
             />
             <SliderField
               label="背景不透明度"
@@ -1294,6 +1496,148 @@ function CanvasTab() {
             </p>
           </>
         )}
+      </Section>
+
+      <Section
+        title="参考线"
+        right={
+          guides.v.length + guides.h.length > 0 ? (
+            <button
+              className="btn tiny"
+              onClick={() =>
+                updateGuides((g) => {
+                  g.v = [];
+                  g.h = [];
+                })
+              }
+            >
+              清空
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="btn-row">
+          <button className="btn small" onClick={() => addGuide("v")}>
+            + 垂直参考线
+          </button>
+          <button className="btn small" onClick={() => addGuide("h")}>
+            + 水平参考线
+          </button>
+        </div>
+        {guides.v.length + guides.h.length === 0 ? (
+          <p className="muted small-text">
+            添加后可在画布上拖动调整位置，双击参考线可删除；元素拖动时会吸附到参考线。
+          </p>
+        ) : (
+          <div className="guide-list">
+            {guides.v.map((pos, idx) => (
+              <div className="guide-row" key={`v-${idx}`}>
+                <span className="guide-type">垂直</span>
+                <NumberField
+                  value={pos}
+                  min={0}
+                  max={page.width}
+                  onChange={(v) =>
+                    updateGuides((g) => {
+                      g.v[idx] = v;
+                    })
+                  }
+                />
+                <span className="muted small-text">px</span>
+                <button
+                  className="icon-btn small danger"
+                  title="删除参考线"
+                  onClick={() =>
+                    updateGuides((g) => {
+                      g.v.splice(idx, 1);
+                    })
+                  }
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+            {guides.h.map((pos, idx) => (
+              <div className="guide-row" key={`h-${idx}`}>
+                <span className="guide-type">水平</span>
+                <NumberField
+                  value={pos}
+                  min={0}
+                  max={page.height}
+                  onChange={(v) =>
+                    updateGuides((g) => {
+                      g.h[idx] = v;
+                    })
+                  }
+                />
+                <span className="muted small-text">px</span>
+                <button
+                  className="icon-btn small danger"
+                  title="删除参考线"
+                  onClick={() =>
+                    updateGuides((g) => {
+                      g.h.splice(idx, 1);
+                    })
+                  }
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      <Section title="布局辅助">
+        <ToggleRow
+          label="显示多列布局网格"
+          checked={layout.enabled}
+          onChange={(v) => updateLayout((g) => (g.enabled = v))}
+        />
+        <div className={layout.enabled ? "" : "dim"}>
+          <Grid2>
+            <NumberField
+              label="列数"
+              value={layout.columns}
+              min={1}
+              max={64}
+              onChange={(v) => updateLayout((g) => (g.columns = v))}
+            />
+            <NumberField
+              label="行数"
+              value={layout.rows}
+              min={1}
+              max={64}
+              onChange={(v) => updateLayout((g) => (g.rows = v))}
+            />
+            <NumberField
+              label="边距"
+              value={layout.margin}
+              min={0}
+              onChange={(v) => updateLayout((g) => (g.margin = v))}
+            />
+            <NumberField
+              label="间距"
+              value={layout.gutter}
+              min={0}
+              onChange={(v) => updateLayout((g) => (g.gutter = v))}
+            />
+          </Grid2>
+        </div>
+        <NumberField
+          label="安全边距"
+          value={page.safeMargin ?? 0}
+          min={0}
+          max={Math.min(page.width, page.height) / 2}
+          onChange={(v) =>
+            updatePage(page.id, (pg) => {
+              pg.safeMargin = v;
+            })
+          }
+        />
+        <p className="muted small-text">
+          布局网格、安全边距和参考线只用于编辑辅助和吸附，不会出现在导出的 PNG 中。
+        </p>
       </Section>
     </div>
   );
