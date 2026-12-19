@@ -16,6 +16,7 @@ import {
   CopyPlus,
   Eye,
   EyeOff,
+  ImagePlus,
   Lock,
   Scissors,
   SendToBack,
@@ -36,6 +37,8 @@ import { toast } from "../store/toast";
 import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { useSettings } from "../store/settings";
 import type { ShortcutId } from "../lib/shortcuts";
+import { createImageElement } from "../lib/defaults";
+import { isAllowedImage, readFilesAsAssets } from "../lib/imageFiles";
 
 let checkerDataUrl: string | null = null;
 function getCheckerDataUrl(): string {
@@ -76,6 +79,8 @@ export default function Workspace() {
   const registry = useRef(new Map<string, Konva.Group>());
   const [registryVersion, setRegistryVersion] = useState(0);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const fileDragDepth = useRef(0);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
@@ -670,6 +675,60 @@ export default function Workspace() {
     }
   }
 
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes("Files");
+  const onFileDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    fileDragDepth.current += 1;
+    setFileDragOver(true);
+  };
+  const onFileDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const onFileDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
+    if (fileDragDepth.current === 0) setFileDragOver(false);
+  };
+  const onFileDrop = async (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepth.current = 0;
+    setFileDragOver(false);
+    const allFiles = Array.from(e.dataTransfer.files);
+    const imageFiles = allFiles.filter(isAllowedImage);
+    if (!imageFiles.length) {
+      toast("仅支持拖入 PNG / WebP / JPEG 图片", "error");
+      return;
+    }
+    const { assets, errors } = await readFilesAsAssets(imageFiles);
+    errors.forEach((message) => toast(message, "error"));
+    if (!assets.length) return;
+    const s = useEditor.getState();
+    const rect = containerRef.current?.getBoundingClientRect();
+    const dropX = (e.clientX - (rect?.left ?? 0) - s.pan.x) / s.zoom;
+    const dropY = (e.clientY - (rect?.top ?? 0) - s.pan.y) / s.zoom;
+    const elements = assets.map((asset, i) => {
+      const el = createImageElement(asset, 0, 0);
+      el.x = Math.round(dropX - el.width / 2 + (i % 6) * 24);
+      el.y = Math.round(dropY - el.height / 2 + Math.floor(i / 6) * 24);
+      return el;
+    });
+    const assetMap = Object.fromEntries(assets.map((a) => [a.id, a]));
+    s.addElementsWithAssets(elements, assetMap);
+    toast(`已拖入 ${elements.length} 张图片到画布`, "success");
+    if (imageFiles.length < allFiles.length) {
+      toast(
+        `已忽略 ${allFiles.length - imageFiles.length} 个非图片文件`,
+        "error",
+      );
+    }
+  };
+
   return (
     <div
       ref={containerRef}
@@ -682,7 +741,18 @@ export default function Workspace() {
       onPointerUp={endPan}
       onPointerCancel={endPan}
       onContextMenu={(e) => e.preventDefault()}
+      onDragEnter={onFileDragEnter}
+      onDragOver={onFileDragOver}
+      onDragLeave={onFileDragLeave}
+      onDrop={(e) => void onFileDrop(e)}
     >
+      {fileDragOver && (
+        <div className="workspace-drop-overlay">
+          <ImagePlus size={28} />
+          <strong>释放图片以添加到画布</strong>
+          <span>PNG / WebP / JPEG，可一次拖入多张</span>
+        </div>
+      )}
       <Stage
         width={viewportW}
         height={viewportH}
@@ -765,7 +835,11 @@ export default function Workspace() {
               hitStrokeWidth={12 / zoom}
               draggable={tool === "select"}
               listening={tool === "select"}
-              dragBoundFunc={(p) => ({ x: p.x, y: 0 })}
+              /*
+               * dragBoundFunc 接收的是舞台绝对坐标。竖线保持局部 y=0 时，
+               * 其绝对 y 是 pan.y 而不是 0；否则拖动会把无限参考线整体平移错位。
+               */
+              dragBoundFunc={(p) => ({ x: p.x, y: pan.y })}
               onDragEnd={(e) => {
                 const value = Math.round(e.target.x() * 10) / 10;
                 useEditor.getState().updatePage(page.id, (pg) => {
@@ -790,7 +864,7 @@ export default function Workspace() {
               hitStrokeWidth={12 / zoom}
               draggable={tool === "select"}
               listening={tool === "select"}
-              dragBoundFunc={(p) => ({ x: 0, y: p.y })}
+              dragBoundFunc={(p) => ({ x: pan.x, y: p.y })}
               onDragEnd={(e) => {
                 const value = Math.round(e.target.y() * 10) / 10;
                 useEditor.getState().updatePage(page.id, (pg) => {

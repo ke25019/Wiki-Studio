@@ -8,8 +8,13 @@ import {
 } from "../types";
 import { idbGet, idbSet } from "../lib/idb";
 import { uid } from "../lib/defaults";
+import {
+  DEFAULT_MATERIAL_CATEGORIES,
+  normalizeCategoryName,
+} from "../lib/materialCategories";
 
 const LIB_KEY = "wikistudio.library.v1";
+const MATERIAL_CATEGORY_KEY = "wikistudio.materialCategories.v1";
 
 const emptyLibrary: Library = {
   components: [],
@@ -19,6 +24,7 @@ const emptyLibrary: Library = {
 
 type LibraryState = Library & {
   loaded: boolean;
+  materialCategories: string[];
   loadLibrary: () => Promise<void>;
   addComponent: (item: ComponentItem) => void;
   removeComponent: (id: string) => void;
@@ -29,6 +35,7 @@ type LibraryState = Library & {
   addMaterial: (item: MaterialItem) => void;
   removeMaterial: (id: string) => void;
   renameMaterial: (id: string, name: string, category: string) => void;
+  addMaterialCategory: (name: string) => boolean;
 };
 
 function persist(lib: Library) {
@@ -38,23 +45,40 @@ function persist(lib: Library) {
 export const useLibrary = create<LibraryState>((set, get) => ({
   ...emptyLibrary,
   loaded: false,
+  materialCategories: [...DEFAULT_MATERIAL_CATEGORIES],
 
   loadLibrary: async () => {
+    let saved: Library | undefined;
+    let savedCategories: string[] | undefined;
     try {
-      const saved = await idbGet<Library>(LIB_KEY);
-      if (saved) {
-        set({
-          components: saved.components ?? [],
-          templates: saved.templates ?? [],
-          materials: saved.materials ?? [],
-          loaded: true,
-        });
-        return;
-      }
+      [saved, savedCategories] = await Promise.all([
+        idbGet<Library>(LIB_KEY),
+        idbGet<string[]>(MATERIAL_CATEGORY_KEY),
+      ]);
     } catch (err) {
       console.error("读取素材库失败", err);
     }
-    set({ loaded: true });
+    const used = (saved?.materials ?? [])
+      .map((m) => normalizeCategoryName(m.category || "未分类"))
+      .filter(Boolean);
+    const merged = Array.from(
+      new Set([
+        ...DEFAULT_MATERIAL_CATEGORIES,
+        ...(Array.isArray(savedCategories) ? savedCategories : []),
+        ...used,
+      ].map((name) => normalizeCategoryName(name)).filter(Boolean)),
+    );
+    set({
+      ...(saved
+        ? {
+            components: saved.components ?? [],
+            templates: saved.templates ?? [],
+            materials: saved.materials ?? [],
+          }
+        : {}),
+      materialCategories: merged.length ? merged : [...DEFAULT_MATERIAL_CATEGORIES],
+      loaded: true,
+    });
   },
 
   addComponent: (item) => {
@@ -92,6 +116,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     persist({ components: get().components, templates, materials: get().materials });
   },
   addMaterial: (item) => {
+    get().addMaterialCategory(item.category);
     const materials = [...get().materials, item];
     set({ materials });
     persist({ components: get().components, templates: get().templates, materials });
@@ -102,11 +127,26 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     persist({ components: get().components, templates: get().templates, materials });
   },
   renameMaterial: (id, name, category) => {
+    get().addMaterialCategory(category);
     const materials = get().materials.map((m) =>
       m.id === id ? { ...m, name, category } : m,
     );
     set({ materials });
     persist({ components: get().components, templates: get().templates, materials });
+  },
+  addMaterialCategory: (name) => {
+    const normalized = normalizeCategoryName(name);
+    if (!normalized) return false;
+    const categories = get().materialCategories;
+    if (categories.some((c) => c.toLowerCase() === normalized.toLowerCase())) {
+      return false;
+    }
+    const next = [...categories, normalized];
+    set({ materialCategories: next });
+    idbSet(MATERIAL_CATEGORY_KEY, next).catch((err) =>
+      console.error("保存素材分类失败", err),
+    );
+    return true;
   },
 }));
 

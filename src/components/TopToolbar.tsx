@@ -1,12 +1,12 @@
 import { useRef } from "react";
 import {
-  Circle,
   ClipboardPaste,
   Copy,
   Download,
   FilePlus2,
   FolderOpen,
   Grid3X3,
+  Home,
   Image as ImageIcon,
   Magnet,
   Maximize,
@@ -15,7 +15,6 @@ import {
   Save,
   SaveAll,
   Settings,
-  Shapes,
   Square,
   Type,
   Undo2,
@@ -26,7 +25,6 @@ import { useActivePage, useEditor } from "../store/editor";
 import Menu, { MenuItem } from "./Menu";
 import {
   createImageElement,
-  createShapeElement,
   createTextElement,
 } from "../lib/defaults";
 import { readFilesAsAssets } from "../lib/imageFiles";
@@ -42,6 +40,7 @@ export type TopToolbarProps = {
   onSaveAs: () => void;
   onExportCurrent: () => void;
   onExportAll: () => void;
+  onOpenStart: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
 };
 
@@ -117,14 +116,6 @@ export default function TopToolbar(props: TopToolbarProps) {
     useEditor.getState().addElement(el);
   };
 
-  const addShape = (shape: "rect" | "ellipse") => {
-    const el = createShapeElement(shape, 0, 0);
-    const pos = centerPos(el.width, el.height);
-    el.x = pos.x;
-    el.y = pos.y;
-    useEditor.getState().addElement(el);
-  };
-
   const addImages = async (files: FileList | null) => {
     if (!files?.length) return;
     const { assets, errors } = await readFilesAsAssets(Array.from(files));
@@ -168,7 +159,7 @@ export default function TopToolbar(props: TopToolbarProps) {
     } else if (el.type === "shape") {
       s.startEyedropper({ elementId: el.id, field: "fill" });
     } else {
-      s.startEyedropper({ elementId: el.id, field: "borderColor" });
+      s.startEyedropper({ elementId: el.id, field: "fill" });
     }
     toast("取色器已启用：点击画布取色并应用到选中元素");
   };
@@ -176,6 +167,14 @@ export default function TopToolbar(props: TopToolbarProps) {
   return (
     <div className="toolbar">
       <div className="toolbar-group">
+        <button
+          className="tool-btn"
+          title="返回开始页"
+          onClick={props.onOpenStart}
+        >
+          <Home size={16} />
+          <span>开始</span>
+        </button>
         <Menu label="新建" icon={<FilePlus2 size={15} />} title="新建工程">
           <MenuItem onClick={() => props.onNewProject("single")}>
             单画布工程
@@ -230,14 +229,6 @@ export default function TopToolbar(props: TopToolbarProps) {
           <Square size={15} />
           <span>卡片</span>
         </button>
-        <Menu label="形状" icon={<Shapes size={15} />} title="添加形状">
-          <MenuItem icon={<Square size={14} />} onClick={() => addShape("rect")}>
-            矩形
-          </MenuItem>
-          <MenuItem icon={<Circle size={14} />} onClick={() => addShape("ellipse")}>
-            椭圆
-          </MenuItem>
-        </Menu>
         <button
           className="tool-btn"
           title="插入图片（支持批量导入 PNG / WebP / JPEG）"

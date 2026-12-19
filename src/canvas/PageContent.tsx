@@ -25,6 +25,7 @@ import {
 import { layoutTextBlock } from "../lib/textLayout";
 import { withAlpha } from "../lib/color";
 import { useAssetImage } from "../lib/useAssetImage";
+import { CARD_FILL } from "../lib/defaults";
 
 export type ElementHandlers = {
   onSelect?: (id: string, evt: MouseEvent | TouchEvent) => void;
@@ -395,10 +396,11 @@ const TextBody = React.memo(function TextBody({
                 <KText
                   key={i}
                   text={line.text}
-                  x={line.x}
+                  x={0}
                   y={startY - el.paddingTop + y + i * lineH}
                   width={Math.max(1, innerW)}
                   height={lineH}
+                  align={paragraph.align}
                   fontSize={paragraph.fontSize}
                   fontFamily={`"${paragraph.fontFamily}"`}
                   fontStyle={
@@ -424,18 +426,23 @@ const TextBody = React.memo(function TextBody({
 
 /* ------------------------------ 图片节点 ------------------------------ */
 
-function ImageVisual({
+function ImageLayer({
   el,
   assets,
+  width,
+  height,
+  shadow,
 }: {
   el: ImageElement;
   assets: Record<string, Asset>;
+  width: number;
+  height: number;
+  shadow?: ReturnType<typeof shadowProps>;
 }) {
   const asset = assets[el.assetId];
   const image = useAssetImage(asset);
   const imageRef = useRef<Konva.Image>(null);
-  const radius = clampRadius(el.cornerRadius, el.width, el.height);
-  const shadow = shadowProps(el.shadow);
+  const radius = clampRadius(el.cornerRadius, width, height);
 
   const hasFilters =
     el.brightness !== 1 ||
@@ -470,8 +477,8 @@ function ImageVisual({
     el.contrast,
     el.saturation,
     el.blur,
-    el.width,
-    el.height,
+    width,
+    height,
     el.fit,
     el.assetId,
     el.crop?.x,
@@ -484,8 +491,8 @@ function ImageVisual({
 
   const iw = asset.width;
   const ih = asset.height;
-  const w = el.width;
-  const h = el.height;
+  const w = width;
+  const h = height;
   const mask: ImageMask = el.mask ?? "none";
   const crop = el.crop ?? { x: 0, y: 0, width: 1, height: 1 };
   const sx = Math.max(0, Math.min(Math.max(0, iw - 1), crop.x * iw));
@@ -539,38 +546,109 @@ function ImageVisual({
       image={image}
       {...geometry}
       cornerRadius={mask === "none" ? radius : undefined}
-      {...(mask === "none" ? shadow : {})}
+      {...(mask === "none" ? shadow ?? {} : {})}
       listening={false}
     />
   );
-  const borderNode =
-    el.borderWidth > 0 ? (
+
+  if (mask === "none") return imageNode;
+
+  return (
+    <Group
+      listening={false}
+      clipFunc={(ctx) => drawMaskPath(ctx, w, h, mask, radius)}
+    >
+      {imageNode}
+    </Group>
+  );
+}
+
+function ImageVisual({
+  el,
+  assets,
+}: {
+  el: ImageElement;
+  assets: Record<string, Asset>;
+}) {
+  const w = Math.max(1, el.width);
+  const h = Math.max(1, el.height);
+  const padLeft = Math.max(0, el.paddingLeft ?? 0);
+  const padRight = Math.max(0, el.paddingRight ?? 0);
+  const padTop = Math.max(0, el.paddingTop ?? 0);
+  const padBottom = Math.max(0, el.paddingBottom ?? 0);
+  const innerW = Math.max(1, w - padLeft - padRight);
+  const innerH = Math.max(1, h - padTop - padBottom);
+  const radius = clampRadius(el.cornerRadius, w, h);
+  const shadow = shadowProps(el.shadow);
+  const fillOpacity = Math.max(0, el.fillOpacity ?? 0);
+  const hasFrame = fillOpacity > 0 || padLeft + padRight + padTop + padBottom > 0;
+  const stroke = withAlpha(el.borderColor, el.borderOpacity);
+  const mask: ImageMask = el.mask ?? "none";
+
+  const backgroundNode =
+    fillOpacity > 0 ? (
       <Rect
         x={0}
         y={0}
         width={w}
         height={h}
-        stroke={withAlpha(el.borderColor, el.borderOpacity)}
-        strokeWidth={el.borderWidth}
+        fill={withAlpha(el.fill ?? CARD_FILL, fillOpacity)}
         cornerRadius={radius}
+        {...shadow}
         listening={false}
       />
     ) : null;
 
-  if (mask === "none") {
+  const imageNode = (
+    <Group x={padLeft} y={padTop} listening={false}>
+      <ImageLayer
+        el={el}
+        assets={assets}
+        width={innerW}
+        height={innerH}
+        shadow={fillOpacity > 0 ? undefined : shadow}
+      />
+    </Group>
+  );
+
+  if (hasFrame) {
     return (
       <>
+        {backgroundNode}
         {imageNode}
-        {borderNode}
+        {el.borderWidth > 0 && (
+          <Rect
+            x={0}
+            y={0}
+            width={w}
+            height={h}
+            stroke={stroke}
+            strokeWidth={el.borderWidth}
+            cornerRadius={radius}
+            listening={false}
+          />
+        )}
       </>
     );
   }
 
-  let maskBorder: React.ReactNode = null;
+  let legacyBorder: React.ReactNode = null;
   if (el.borderWidth > 0) {
-    const stroke = withAlpha(el.borderColor, el.borderOpacity);
-    if (mask === "ellipse") {
-      maskBorder = (
+    if (mask === "none") {
+      legacyBorder = (
+        <Rect
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          stroke={stroke}
+          strokeWidth={el.borderWidth}
+          cornerRadius={radius}
+          listening={false}
+        />
+      );
+    } else if (mask === "ellipse") {
+      legacyBorder = (
         <Ellipse
           x={w / 2}
           y={h / 2}
@@ -582,7 +660,7 @@ function ImageVisual({
         />
       );
     } else if (mask === "rounded") {
-      maskBorder = (
+      legacyBorder = (
         <Rect
           x={0}
           y={0}
@@ -595,7 +673,7 @@ function ImageVisual({
         />
       );
     } else {
-      maskBorder = (
+      legacyBorder = (
         <Line
           points={maskPolygonPoints(mask, w, h)}
           closed
@@ -606,16 +684,10 @@ function ImageVisual({
       );
     }
   }
-
   return (
     <>
-      <Group
-        listening={false}
-        clipFunc={(ctx) => drawMaskPath(ctx, w, h, mask, radius)}
-      >
-        {imageNode}
-      </Group>
-      {maskBorder}
+      {imageNode}
+      {legacyBorder}
     </>
   );
 }

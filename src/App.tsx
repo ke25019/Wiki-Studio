@@ -33,6 +33,9 @@ import { isValidProject, normalizeProject } from "./lib/project";
 import { createZip, dataUrlToBytes } from "./lib/zip";
 import Modal from "./components/Modal";
 import { useCloud } from "./store/cloud";
+import StartPage from "./components/StartPage";
+import { useRecent, type RecentProject } from "./store/recent";
+import type { TemplateItem } from "./types";
 
 const AUTOSAVE_KEY = "wikistudio.autosave.v1";
 
@@ -56,6 +59,8 @@ export default function App() {
   const [closePromptDontAsk, setClosePromptDontAsk] = useState(false);
   const [exportPromptOpen, setExportPromptOpen] = useState(false);
   const [exportPromptDontAsk, setExportPromptDontAsk] = useState(false);
+  const [startPageOpen, setStartPageOpen] = useState(true);
+  const [hasAutosave, setHasAutosave] = useState(false);
   const settings = useSettings();
   const toasts = useToast((s) => s.toasts);
   const removeToast = useToast((s) => s.remove);
@@ -137,10 +142,12 @@ export default function App() {
             if (saved.dirty) {
               useEditor.setState({ dirty: true });
             }
+            setHasAutosave(true);
           }
         } else if (isValidProject(parsed)) {
           const project = normalizeProject(parsed, "未命名项目");
           useEditor.getState().replaceProject(project);
+          setHasAutosave(true);
         }
       }
     } catch {
@@ -248,6 +255,9 @@ export default function App() {
         }
         const project = normalizeProject(raw, name);
         useEditor.getState().replaceProject(project, path ?? null);
+        useRecent.getState().rememberProject(project, path ?? null);
+        setHasAutosave(true);
+        setStartPageOpen(false);
         toast(`已打开工程「${project.name}」`, "success");
         return true;
       } catch (err) {
@@ -334,6 +344,10 @@ export default function App() {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("write_text_file", { path: s.filePath, contents: content });
         s.markSaved();
+        useRecent
+          .getState()
+          .rememberProject(useEditor.getState().project, s.filePath);
+        setHasAutosave(true);
         toast("工程已保存", "success");
         return;
       }
@@ -343,7 +357,12 @@ export default function App() {
         [{ name: "Wiki Studio 工程", extensions: ["wikistudio"] }],
       );
       if (path) {
-        s.markSaved(isTauri ? path : null);
+        const savedPath = isTauri ? path : null;
+        s.markSaved(savedPath);
+        useRecent
+          .getState()
+          .rememberProject(useEditor.getState().project, savedPath);
+        setHasAutosave(true);
         toast(
           isTauri ? `已保存：${path}` : "工程文件已下载",
           "success",
@@ -362,7 +381,57 @@ export default function App() {
       return;
     }
     useEditor.getState().newProject(mode);
+    setStartPageOpen(false);
+    setHasAutosave(false);
     toast(mode === "single" ? "已新建单画布工程" : "已新建多画布工程");
+  }, []);
+
+  const openStartTemplate = useCallback((template: TemplateItem) => {
+    const s = useEditor.getState();
+    if (
+      s.dirty &&
+      !window.confirm(
+        "当前工程有未保存的修改，新建工程会替换当前内容，继续？",
+      )
+    ) {
+      return;
+    }
+    s.projectFromTemplate(template);
+    setStartPageOpen(false);
+    setHasAutosave(true);
+    toast(`已根据「${template.name}」创建工程`, "success");
+  }, []);
+
+  const openRecentProject = useCallback(
+    async (entry: RecentProject) => {
+      if (!isTauri) {
+        toast("浏览器预览无法按路径读取最近工程，请使用“打开已有工程”", "error");
+        return;
+      }
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const content = await invoke<string>("read_text_file", {
+          path: entry.filePath,
+        });
+        loadProjectFromText(content, entry.name, entry.filePath);
+      } catch (err) {
+        toast(`打开最近工程失败：${(err as Error).message}`, "error");
+      }
+    },
+    [loadProjectFromText],
+  );
+
+  const returnToStart = useCallback(() => {
+    const s = useEditor.getState();
+    s.commitPreview();
+    s.setEditingTextId(null);
+    setStartPageOpen(true);
+    setHasAutosave(true);
+  }, []);
+
+  const openSettings = useCallback((tab?: SettingsTab) => {
+    if (tab) setSettingsTab(tab);
+    setSettingsOpen(true);
   }, []);
 
   const exportCurrent = useCallback(async () => {
@@ -633,25 +702,41 @@ export default function App() {
 
   return (
     <div className="app">
-      <TitleBar onRequestClose={requestClose} />
-      <TopToolbar
-        onNewProject={handleNew}
-        onOpen={() => void openProject()}
-        onSave={() => void saveProject(false)}
-        onSaveAs={() => void saveProject(true)}
-        onExportCurrent={() => void exportCurrent()}
-        onExportAll={() => void exportAll()}
-        onOpenSettings={(tab) => {
-          if (tab) setSettingsTab(tab);
-          setSettingsOpen(true);
-        }}
+      <TitleBar
+        onRequestClose={requestClose}
+        onOpenStart={returnToStart}
+        startPageOpen={startPageOpen}
       />
-      <div className="main-row">
-        <LeftPanel />
-        <Workspace />
-        <RightPanel />
-      </div>
-      <StatusBar />
+      {startPageOpen ? (
+        <StartPage
+          hasAutosave={hasAutosave}
+          onContinue={() => setStartPageOpen(false)}
+          onNewBlank={() => handleNew("single")}
+          onNewTemplate={openStartTemplate}
+          onOpenFile={() => void openProject()}
+          onOpenRecent={(entry) => void openRecentProject(entry)}
+          onOpenSettings={() => openSettings()}
+        />
+      ) : (
+        <>
+          <TopToolbar
+            onNewProject={handleNew}
+            onOpen={() => void openProject()}
+            onSave={() => void saveProject(false)}
+            onSaveAs={() => void saveProject(true)}
+            onExportCurrent={() => void exportCurrent()}
+            onExportAll={() => void exportAll()}
+            onOpenStart={returnToStart}
+            onOpenSettings={openSettings}
+          />
+          <div className="main-row">
+            <LeftPanel />
+            <Workspace />
+            <RightPanel />
+          </div>
+          <StatusBar />
+        </>
+      )}
       {settingsOpen && (
         <SettingsDialog
           initialTab={settingsTab}

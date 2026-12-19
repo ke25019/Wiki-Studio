@@ -10,8 +10,12 @@ async function getWin() {
 
 export default function TitleBar({
   onRequestClose,
+  onOpenStart,
+  startPageOpen,
 }: {
   onRequestClose: () => void;
+  onOpenStart: () => void;
+  startPageOpen: boolean;
 }) {
   const projectName = useEditor((s) => s.project.name);
   const dirty = useEditor((s) => s.dirty);
@@ -19,14 +23,16 @@ export default function TitleBar({
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    const title = `${projectName}${dirty ? " *" : ""} - Wiki Studio`;
+    const title = startPageOpen
+      ? "Wiki Studio"
+      : `${projectName}${dirty ? " *" : ""} - Wiki Studio`;
     document.title = title;
     if (isTauri) {
       getWin()
         .then((w) => w.setTitle(title))
         .catch(() => undefined);
     }
-  }, [projectName, dirty]);
+  }, [projectName, dirty, startPageOpen]);
 
   /* 最大化状态变化时同步“最大化 / 向下还原”图标（含双击标题栏、快捷键、系统菜单） */
   useEffect(() => {
@@ -84,19 +90,28 @@ export default function TitleBar({
       }}
     >
       <div className="titlebar-left" data-tauri-drag-region>
-        <span className="app-logo">W</span>
-        <span className="app-name" data-tauri-drag-region>
-          Wiki Studio
-        </span>
-        <span className="titlebar-sep">/</span>
-        <span className="project-title" data-tauri-drag-region>
-          {projectName}
-          {dirty && <span className="dirty-dot" title="有未保存的修改" />}
-        </span>
-        {fileName && !isTauri && (
-          <span className="file-name" data-tauri-drag-region>
-            {fileName}
-          </span>
+        <button
+          type="button"
+          className="titlebar-home"
+          title={startPageOpen ? "Wiki Studio 开始页" : "返回开始页"}
+          onClick={onOpenStart}
+        >
+          <span className="app-logo">W</span>
+          <span className="app-name">Wiki Studio</span>
+        </button>
+        {!startPageOpen && (
+          <>
+            <span className="titlebar-sep">/</span>
+            <span className="project-title" data-tauri-drag-region>
+              {projectName}
+              {dirty && <span className="dirty-dot" title="有未保存的修改" />}
+            </span>
+            {fileName && !isTauri && (
+              <span className="file-name" data-tauri-drag-region>
+                {fileName}
+              </span>
+            )}
+          </>
         )}
       </div>
       <div className="titlebar-drag" data-tauri-drag-region />

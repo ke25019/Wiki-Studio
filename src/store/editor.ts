@@ -706,6 +706,12 @@ export const useEditor = create<EditorState>((set, get) => {
           borderColor: el.borderColor,
           borderWidth: el.borderWidth,
           borderOpacity: el.borderOpacity,
+          fill: el.fill,
+          fillOpacity: el.fillOpacity,
+          paddingTop: el.paddingTop,
+          paddingRight: el.paddingRight,
+          paddingBottom: el.paddingBottom,
+          paddingLeft: el.paddingLeft,
           shadow: { ...el.shadow },
         };
       } else {
@@ -780,6 +786,12 @@ export const useEditor = create<EditorState>((set, get) => {
               contrast: clip.contrast,
               saturation: clip.saturation,
               blur: clip.blur,
+              fill: clip.fill,
+              fillOpacity: clip.fillOpacity,
+              paddingTop: clip.paddingTop,
+              paddingRight: clip.paddingRight,
+              paddingBottom: clip.paddingBottom,
+              paddingLeft: clip.paddingLeft,
             });
           } else {
             Object.assign(el, common);
@@ -961,6 +973,7 @@ export const useEditor = create<EditorState>((set, get) => {
               else if (target.field === "borderColor") el.borderColor = color;
             } else if (el.type === "image") {
               if (target.field === "borderColor") el.borderColor = color;
+              else if (target.field === "fill") el.fill = color;
             }
           });
           applied = true;

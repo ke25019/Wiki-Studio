@@ -120,6 +120,13 @@ export type ImageElement = {
   borderColor: string;
   borderWidth: number;
   borderOpacity: number;
+  /** 图片所在卡片的背景与内边距（与文本框卡片外观一致） */
+  fill: string;
+  fillOpacity: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
   shadow: ShadowStyle;
 };
 
@@ -261,6 +268,12 @@ export type ElementStyleClipboard =
       borderColor: string;
       borderWidth: number;
       borderOpacity: number;
+      fill: string;
+      fillOpacity: number;
+      paddingTop: number;
+      paddingRight: number;
+      paddingBottom: number;
+      paddingLeft: number;
       shadow: ShadowStyle;
     }
   | {

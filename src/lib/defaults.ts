@@ -235,6 +235,7 @@ export function createImageElement(
 ): ImageElement {
   const maxW = 520;
   const maxH = 520;
+  const padding = 18;
   const scale = Math.min(maxW / asset.width, maxH / asset.height, 1.5);
   return {
     id: uid("el"),
@@ -243,8 +244,8 @@ export function createImageElement(
     assetId: asset.id,
     x,
     y,
-    width: Math.max(40, Math.round(asset.width * scale)),
-    height: Math.max(40, Math.round(asset.height * scale)),
+    width: Math.max(40, Math.round(asset.width * scale)) + padding * 2,
+    height: Math.max(40, Math.round(asset.height * scale)) + padding * 2,
     rotation: 0,
     opacity: 1,
     locked: false,
@@ -257,12 +258,18 @@ export function createImageElement(
     contrast: 1,
     saturation: 1,
     blur: 0,
-    cornerRadius: radius(0),
+    cornerRadius: radius(14),
     radiusLinked: true,
-    borderColor: "#FFFFFF",
+    borderColor: "#D8CDB4",
     borderWidth: 0,
     borderOpacity: 1,
-    shadow: noShadow(),
+    fill: CARD_FILL,
+    fillOpacity: 0.92,
+    paddingTop: padding,
+    paddingRight: padding,
+    paddingBottom: padding,
+    paddingLeft: padding,
+    shadow: cardShadow(),
   };
 }
 
@@ -324,6 +331,13 @@ export function ensureElementDefaults(el: Element): Element {
     if (!el.crop) el.crop = { x: 0, y: 0, width: 1, height: 1 };
     if (el.aspectLocked === undefined) el.aspectLocked = true;
     if (!el.mask) el.mask = "none";
+    // 旧工程默认保持原始图片外观；新添加的图片由 createImageElement 赋予卡片样式
+    if (el.fill === undefined) el.fill = CARD_FILL;
+    if (el.fillOpacity === undefined) el.fillOpacity = 0;
+    if (el.paddingTop === undefined) el.paddingTop = 0;
+    if (el.paddingRight === undefined) el.paddingRight = 0;
+    if (el.paddingBottom === undefined) el.paddingBottom = 0;
+    if (el.paddingLeft === undefined) el.paddingLeft = 0;
   }
   if (el.type === "text") {
     if (!Array.isArray(el.paragraphs) || !el.paragraphs.length) {

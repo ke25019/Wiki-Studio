@@ -281,8 +281,11 @@ const imagePresets: {
     apply: (d) => {
       d.cornerRadius = { tl: 12, tr: 12, br: 12, bl: 12 };
       d.radiusLinked = true;
+      d.fill = "#FFFFFF";
+      d.fillOpacity = 0.82;
+      d.paddingTop = d.paddingRight = d.paddingBottom = d.paddingLeft = 16;
       d.borderColor = "#FFFFFF";
-      d.borderWidth = 4;
+      d.borderWidth = 1;
       d.borderOpacity = 1;
       d.shadow = {
         enabled: true,
@@ -300,6 +303,8 @@ const imagePresets: {
     apply: (d) => {
       d.cornerRadius = { tl: 0, tr: 0, br: 0, bl: 0 };
       d.radiusLinked = true;
+      d.fillOpacity = 0;
+      d.paddingTop = d.paddingRight = d.paddingBottom = d.paddingLeft = 0;
       d.borderWidth = 0;
       d.shadow = { ...d.shadow, enabled: false };
     },
@@ -693,12 +698,12 @@ function ElementProps({ el }: { el: Element }) {
         </Section>
       )}
 
-      {el.type === "text" && (
+      {(el.type === "text" || el.type === "image") && (
         <Section title="卡片外观">
           <ColorField
             label="背景颜色"
             value={el.fill}
-            onChange={(v) => updateEl((d) => { if (d.type === "text") d.fill = v; })}
+            onChange={(v) => updateEl((d) => { if (d.type === "text" || d.type === "image") d.fill = v; })}
             onPick={() => pickElementColor("fill")}
           />
           <SliderField
@@ -706,7 +711,7 @@ function ElementProps({ el }: { el: Element }) {
             value={el.fillOpacity}
             onBegin={begin}
             onEnd={commit}
-            onChange={(v) => live((d) => { if (d.type === "text") d.fillOpacity = v; })}
+            onChange={(v) => live((d) => { if (d.type === "text" || d.type === "image") d.fillOpacity = v; })}
           />
           <ColorField
             label="边框颜色"
@@ -730,35 +735,39 @@ function ElementProps({ el }: { el: Element }) {
           />
           <div className="sub-title">内边距</div>
           <Grid2>
-            <NumberField label="上" value={el.paddingTop} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text") d.paddingTop = v; })} />
-            <NumberField label="右" value={el.paddingRight} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text") d.paddingRight = v; })} />
-            <NumberField label="下" value={el.paddingBottom} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text") d.paddingBottom = v; })} />
-            <NumberField label="左" value={el.paddingLeft} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text") d.paddingLeft = v; })} />
+            <NumberField label="上" value={el.paddingTop} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text" || d.type === "image") d.paddingTop = v; })} />
+            <NumberField label="右" value={el.paddingRight} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text" || d.type === "image") d.paddingRight = v; })} />
+            <NumberField label="下" value={el.paddingBottom} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text" || d.type === "image") d.paddingBottom = v; })} />
+            <NumberField label="左" value={el.paddingLeft} min={0} onChange={(v) => updateEl((d) => { if (d.type === "text" || d.type === "image") d.paddingLeft = v; })} />
           </Grid2>
-          <label className="select-row">
-            <span>垂直对齐</span>
-            <Segmented
-              value={el.verticalAlign}
-              options={[
-                { label: "顶部", value: "top" },
-                { label: "居中", value: "middle" },
-                { label: "底部", value: "bottom" },
-              ]}
-              onChange={(v) =>
-                updateEl((d) => {
-                  if (d.type === "text") d.verticalAlign = v;
-                })
-              }
-            />
-          </label>
-          <NumberField
-            label="背景模糊"
-            value={el.backdropBlur}
-            min={0}
-            max={80}
-            onChange={(v) => updateEl((d) => { if (d.type === "text") d.backdropBlur = v; })}
-          />
-          <p className="muted small-text">背景模糊仅在页面背景为图片时生效，数值越大越模糊。</p>
+          {el.type === "text" && (
+            <>
+              <label className="select-row">
+                <span>垂直对齐</span>
+                <Segmented
+                  value={el.verticalAlign}
+                  options={[
+                    { label: "顶部", value: "top" },
+                    { label: "居中", value: "middle" },
+                    { label: "底部", value: "bottom" },
+                  ]}
+                  onChange={(v) =>
+                    updateEl((d) => {
+                      if (d.type === "text") d.verticalAlign = v;
+                    })
+                  }
+                />
+              </label>
+              <NumberField
+                label="背景模糊"
+                value={el.backdropBlur}
+                min={0}
+                max={80}
+                onChange={(v) => updateEl((d) => { if (d.type === "text") d.backdropBlur = v; })}
+              />
+              <p className="muted small-text">背景模糊仅在页面背景为图片时生效，数值越大越模糊。</p>
+            </>
+          )}
         </Section>
       )}
 
@@ -842,26 +851,6 @@ function ElementProps({ el }: { el: Element }) {
               <option value="star">星形</option>
             </select>
           </label>
-          <ColorField
-            label="边框颜色"
-            value={el.borderColor}
-            onChange={(v) => updateEl((d) => void (d.borderColor = v))}
-            onPick={() => pickElementColor("borderColor")}
-          />
-          <Grid2>
-            <NumberField label="边框粗细" value={el.borderWidth} min={0} max={100} onChange={(v) => updateEl((d) => void (d.borderWidth = v))} />
-            <NumberField label="边框透明度 %" value={Math.round(el.borderOpacity * 100)} min={0} max={100} onChange={(v) => updateEl((d) => void (d.borderOpacity = v / 100))} />
-          </Grid2>
-          <RadiusFields
-            value={el.cornerRadius}
-            linked={el.radiusLinked}
-            onChange={(r, linked) =>
-              updateEl((d) => {
-                d.cornerRadius = r;
-                d.radiusLinked = linked;
-              })
-            }
-          />
         </Section>
       )}
 
