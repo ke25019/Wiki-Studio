@@ -38,6 +38,7 @@ import {
   Segmented,
   SliderField,
   TextAlignField,
+  TextStyleField,
   ToggleRow,
 } from "./fields";
 import { fileToAsset } from "../lib/imageFiles";
@@ -255,6 +256,21 @@ const imagePresets: {
   label: string;
   apply: (d: ImageElement) => void;
 }[] = [
+  {
+    key: "default",
+    label: "默认卡片",
+    apply: (d) => {
+      d.fill = CARD_FILL;
+      d.fillOpacity = 0.92;
+      d.cornerRadius = { tl: 14, tr: 14, br: 14, bl: 14 };
+      d.radiusLinked = true;
+      d.paddingTop = d.paddingRight = d.paddingBottom = d.paddingLeft = 18;
+      d.borderColor = "#D8CDB4";
+      d.borderWidth = 0;
+      d.borderOpacity = 1;
+      d.shadow = cardShadow();
+    },
+  },
   {
     key: "rounded",
     label: "圆角",
@@ -617,7 +633,7 @@ function ElementProps({ el }: { el: Element }) {
           }
         >
           <p className="muted small-text">
-            点击「编辑文本…」或双击画布上的文本即可修改，按 Enter 直接换行。
+            按 Enter 新建段落；在「编辑文本…」面板中可选中单个段落单独设置样式，右侧样式作用于全部段落。
           </p>
           <label className="select-row">
             <span>字体</span>
@@ -640,35 +656,31 @@ function ElementProps({ el }: { el: Element }) {
               ))}
             </select>
           </label>
-          <Grid2>
-            <FontSizePicker
-              value={firstParagraph.fontSize}
-              onChange={(v) => applyAllParagraphs((p) => void (p.fontSize = v))}
-            />
-            <label className="select-row compact">
-              <span>粗细</span>
-              <select
-                className="mini-select"
-                value={firstParagraph.fontWeight}
-                onChange={(e) =>
-                  applyAllParagraphs(
-                    (p) => void (p.fontWeight = Number(e.target.value)),
-                  )
-                }
-              >
-                {[300, 400, 500, 600, 700, 800, 900].map((w) => (
-                  <option key={w} value={w}>
-                    {w}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </Grid2>
+          <FontSizePicker
+            value={firstParagraph.fontSize}
+            onChange={(v) => applyAllParagraphs((p) => void (p.fontSize = v))}
+          />
           <ColorField
             label="字体颜色"
             value={firstParagraph.color}
             onChange={(v) => applyAllParagraphs((p) => void (p.color = v))}
             onPick={() => pickElementColor("textColor")}
+          />
+          <TextStyleField
+            bold={firstParagraph.fontWeight >= 600}
+            italic={firstParagraph.italic === true}
+            underline={firstParagraph.underline === true}
+            onToggleBold={() =>
+              applyAllParagraphs(
+                (p) => void (p.fontWeight = p.fontWeight >= 600 ? 400 : 700),
+              )
+            }
+            onToggleItalic={() =>
+              applyAllParagraphs((p) => void (p.italic = !p.italic))
+            }
+            onToggleUnderline={() =>
+              applyAllParagraphs((p) => void (p.underline = !p.underline))
+            }
           />
           <SliderField
             label="文字透明度"

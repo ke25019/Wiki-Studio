@@ -403,11 +403,8 @@ const TextBody = React.memo(function TextBody({
                   align={paragraph.align}
                   fontSize={paragraph.fontSize}
                   fontFamily={`"${paragraph.fontFamily}"`}
-                  fontStyle={
-                    paragraph.fontWeight === 400
-                      ? "normal"
-                      : String(paragraph.fontWeight)
-                  }
+                  fontStyle={`${paragraph.italic ? "italic " : ""}${paragraph.fontWeight}`.trim()}
+                  textDecoration={paragraph.underline ? "underline" : undefined}
                   fill={paragraph.color}
                   opacity={paragraph.opacity}
                   verticalAlign="middle"
@@ -760,8 +757,10 @@ const ElementView = React.memo(function ElementView({
     <Group
       ref={groupRef}
       id={el.id}
-      x={el.x}
-      y={el.y}
+      x={el.x + el.width / 2}
+      y={el.y + el.height / 2}
+      offsetX={el.width / 2}
+      offsetY={el.height / 2}
       width={el.width}
       height={el.height}
       rotation={el.rotation}

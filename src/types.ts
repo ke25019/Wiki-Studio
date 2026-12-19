@@ -57,6 +57,9 @@ export type TextParagraph = {
   fontFamily: string;
   fontSize: number;
   fontWeight: number;
+  /** Word 式字形：加粗由 fontWeight >= 600 表示，倾斜与下划线独立开关 */
+  italic?: boolean;
+  underline?: boolean;
   color: string;
   opacity: number;
   align: TextAlign;

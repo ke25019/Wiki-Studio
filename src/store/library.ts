@@ -36,6 +36,7 @@ type LibraryState = Library & {
   removeMaterial: (id: string) => void;
   renameMaterial: (id: string, name: string, category: string) => void;
   addMaterialCategory: (name: string) => boolean;
+  removeMaterialCategory: (name: string) => boolean;
 };
 
 function persist(lib: Library) {
@@ -61,10 +62,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const used = (saved?.materials ?? [])
       .map((m) => normalizeCategoryName(m.category || "未分类"))
       .filter(Boolean);
+    const baseCategories =
+      Array.isArray(savedCategories) && savedCategories.length
+        ? savedCategories
+        : DEFAULT_MATERIAL_CATEGORIES;
     const merged = Array.from(
       new Set([
-        ...DEFAULT_MATERIAL_CATEGORIES,
-        ...(Array.isArray(savedCategories) ? savedCategories : []),
+        "未分类",
+        ...baseCategories,
         ...used,
       ].map((name) => normalizeCategoryName(name)).filter(Boolean)),
     );
@@ -144,6 +149,33 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const next = [...categories, normalized];
     set({ materialCategories: next });
     idbSet(MATERIAL_CATEGORY_KEY, next).catch((err) =>
+      console.error("保存素材分类失败", err),
+    );
+    return true;
+  },
+  removeMaterialCategory: (name) => {
+    const normalized = normalizeCategoryName(name);
+    if (!normalized || normalized === "未分类") return false;
+    const existing = get().materialCategories.find(
+      (c) => c.toLowerCase() === normalized.toLowerCase(),
+    );
+    if (!existing) return false;
+    const nextCategories = get().materialCategories.filter(
+      (c) => c !== existing,
+    );
+    const materials = get().materials.map((m) =>
+      normalizeCategoryName(m.category || "未分类").toLowerCase() ===
+      existing.toLowerCase()
+        ? { ...m, category: "未分类" }
+        : m,
+    );
+    set({ materialCategories: nextCategories, materials });
+    persist({
+      components: get().components,
+      templates: get().templates,
+      materials,
+    });
+    idbSet(MATERIAL_CATEGORY_KEY, nextCategories).catch((err) =>
       console.error("保存素材分类失败", err),
     );
     return true;

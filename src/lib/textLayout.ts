@@ -22,7 +22,7 @@ const CJK_RE =
 
 function measureText(text: string, p: TextParagraph): number {
   if (!measureCtx) return text.length * p.fontSize * 0.6;
-  measureCtx.font = `${p.fontWeight} ${p.fontSize}px "${p.fontFamily}", "Microsoft YaHei", sans-serif`;
+  measureCtx.font = `${p.italic ? "italic " : ""}${p.fontWeight} ${p.fontSize}px "${p.fontFamily}", "Microsoft YaHei", sans-serif`;
   return measureCtx.measureText(text).width;
 }
 
@@ -102,7 +102,7 @@ export function layoutParagraph(
   maxWidth: number,
 ): ParagraphLayout {
   const width = Math.max(1, maxWidth);
-  const key = `${p.fontFamily}|${p.fontSize}|${p.fontWeight}|${p.lineHeight}|${p.align}|${width}|${p.text}`;
+  const key = `${p.fontFamily}|${p.fontSize}|${p.fontWeight}|${p.italic ? 1 : 0}|${p.lineHeight}|${p.align}|${width}|${p.text}`;
   const cached = cache.get(key);
   if (cached) return cached;
 

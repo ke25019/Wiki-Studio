@@ -253,12 +253,15 @@ export default function Workspace() {
         const pg = getActivePage(s.project);
         const el = pg.elements.find((e) => e.id === id);
         if (!el) return;
+        // 元素以中心点作为 Konva 变换原点（图片 / 文字都绕自身中心旋转）
+        const left = node.x() - el.width / 2;
+        const top = node.y() - el.height / 2;
         const snap = computeSnap({
           page: pg,
           elements: pg.elements,
           movingId: id,
-          x: node.x(),
-          y: node.y(),
+          x: left,
+          y: top,
           width: el.width,
           height: el.height,
           zoom: s.zoom,
@@ -266,7 +269,10 @@ export default function Workspace() {
           showGrid: s.showGrid,
           gridSize: s.gridSize,
         });
-        node.position({ x: snap.x, y: snap.y });
+        node.position({
+          x: snap.x + el.width / 2,
+          y: snap.y + el.height / 2,
+        });
         setGuides(snap.guides);
         // 拖动过程中即写入预览并显示在属性面板，松手时才合并为一步撤销记录
         s.beginPreview();
@@ -284,8 +290,8 @@ export default function Workspace() {
         const pg = getActivePage(s.project);
         const el = pg.elements.find((e) => e.id === id);
         if (!el) return;
-        const nx = Math.round(node.x() * 10) / 10;
-        const ny = Math.round(node.y() * 10) / 10;
+        const nx = Math.round((node.x() - el.width / 2) * 10) / 10;
+        const ny = Math.round((node.y() - el.height / 2) * 10) / 10;
         if (!s.pendingSnapshot) return;
         // 拖动过程中 el 已经是预览坐标，要拿拖动开始前的快照判断是否真的移动过
         const originEl = getActivePage(s.pendingSnapshot).elements.find(
@@ -340,9 +346,12 @@ export default function Workspace() {
       if (!el || el.locked) return;
       const sx = node.scaleX();
       const sy = node.scaleY();
-      const x = node.x();
-      const y = node.y();
       const rot = node.rotation();
+      const w = Math.max(4, el.width * Math.abs(sx));
+      const h = Math.max(4, el.height * Math.abs(sy));
+      // node.x / node.y 是旋转与缩放的原点（元素中心）；存储的仍是未旋转外框左上角
+      const x = node.x() - w / 2;
+      const y = node.y() - h / 2;
       node.scaleX(1);
       node.scaleY(1);
       changes.push({
@@ -350,8 +359,8 @@ export default function Workspace() {
         x,
         y,
         rot,
-        w: Math.max(4, el.width * Math.abs(sx)),
-        h: Math.max(4, el.height * Math.abs(sy)),
+        w,
+        h,
       });
     });
     if (!changes.length) return;
@@ -389,9 +398,11 @@ export default function Workspace() {
       if (!el) return;
       const sx = node.scaleX();
       const sy = node.scaleY();
-      const x = node.x();
-      const y = node.y();
       const rot = node.rotation();
+      const w = Math.max(4, el.width * Math.abs(sx));
+      const h = Math.max(4, el.height * Math.abs(sy));
+      const x = node.x() - w / 2;
+      const y = node.y() - h / 2;
       node.scaleX(1);
       node.scaleY(1);
       changes.push({
@@ -399,8 +410,8 @@ export default function Workspace() {
         x,
         y,
         rot,
-        w: Math.max(4, el.width * Math.abs(sx)),
-        h: Math.max(4, el.height * Math.abs(sy)),
+        w,
+        h,
       });
     });
     s.applyPreview((p) => {
@@ -729,6 +740,41 @@ export default function Workspace() {
     }
   };
 
+  const moveGuideLive = (
+    axis: "v" | "h",
+    index: number,
+    rawValue: number,
+  ) => {
+    const s = useEditor.getState();
+    s.beginPreview();
+    const value = Math.round(rawValue * 10) / 10;
+    s.applyPreview((p) => {
+      const pg = getActivePage(p);
+      const list = pg.guides?.[axis];
+      if (list && list[index] !== undefined) list[index] = value;
+    });
+  };
+  const endGuideDrag = (
+    axis: "v" | "h",
+    index: number,
+    rawValue: number,
+  ) => {
+    const s = useEditor.getState();
+    if (!s.pendingSnapshot) return;
+    const value = Math.round(rawValue * 10) / 10;
+    const origin = getActivePage(s.pendingSnapshot).guides?.[axis]?.[index];
+    if (origin !== undefined && Math.abs(origin - value) <= 0.05) {
+      s.cancelPreview();
+      return;
+    }
+    s.applyPreview((p) => {
+      const pg = getActivePage(p);
+      const list = pg.guides?.[axis];
+      if (list && list[index] !== undefined) list[index] = value;
+    });
+    s.commitPreview();
+  };
+
   return (
     <div
       ref={containerRef}
@@ -840,12 +886,9 @@ export default function Workspace() {
                * 其绝对 y 是 pan.y 而不是 0；否则拖动会把无限参考线整体平移错位。
                */
               dragBoundFunc={(p) => ({ x: p.x, y: pan.y })}
-              onDragEnd={(e) => {
-                const value = Math.round(e.target.x() * 10) / 10;
-                useEditor.getState().updatePage(page.id, (pg) => {
-                  if (pg.guides?.v[i] !== undefined) pg.guides.v[i] = value;
-                });
-              }}
+              onDragStart={() => useEditor.getState().beginPreview()}
+              onDragMove={(e) => moveGuideLive("v", i, e.target.x())}
+              onDragEnd={(e) => endGuideDrag("v", i, e.target.x())}
               onDblClick={() => {
                 useEditor.getState().updatePage(page.id, (pg) => {
                   pg.guides?.v.splice(i, 1);
@@ -865,12 +908,9 @@ export default function Workspace() {
               draggable={tool === "select"}
               listening={tool === "select"}
               dragBoundFunc={(p) => ({ x: pan.x, y: p.y })}
-              onDragEnd={(e) => {
-                const value = Math.round(e.target.y() * 10) / 10;
-                useEditor.getState().updatePage(page.id, (pg) => {
-                  if (pg.guides?.h[i] !== undefined) pg.guides.h[i] = value;
-                });
-              }}
+              onDragStart={() => useEditor.getState().beginPreview()}
+              onDragMove={(e) => moveGuideLive("h", i, e.target.y())}
+              onDragEnd={(e) => endGuideDrag("h", i, e.target.y())}
               onDblClick={() => {
                 useEditor.getState().updatePage(page.id, (pg) => {
                   pg.guides?.h.splice(i, 1);

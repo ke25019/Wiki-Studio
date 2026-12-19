@@ -10,9 +10,12 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Bold,
   ChevronDown,
+  Italic,
   Pipette,
   Star,
+  Underline,
   X,
 } from "lucide-react";
 import { parseColorInput } from "../store/settings";
@@ -553,6 +556,63 @@ export function TextAlignField({
             {opt.icon}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Word 式字形按钮：加粗、倾斜、下划线各自独立切换 */
+export function TextStyleField({
+  bold,
+  italic,
+  underline,
+  onToggleBold,
+  onToggleItalic,
+  onToggleUnderline,
+  label = "字形",
+}: {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  onToggleBold: () => void;
+  onToggleItalic: () => void;
+  onToggleUnderline: () => void;
+  label?: string | null;
+}) {
+  return (
+    <div className="text-style-field">
+      {label && <span className="num-label">{label}</span>}
+      <div className="text-style-buttons" role="group" aria-label="字形">
+        <button
+          type="button"
+          className={bold ? "active" : ""}
+          title="加粗 (Ctrl+B)"
+          aria-label="加粗"
+          aria-pressed={bold}
+          onClick={onToggleBold}
+        >
+          <Bold size={15} />
+        </button>
+        <button
+          type="button"
+          className={italic ? "active" : ""}
+          title="倾斜 (Ctrl+I)"
+          aria-label="倾斜"
+          aria-pressed={italic}
+          onClick={onToggleItalic}
+        >
+          <Italic size={15} />
+        </button>
+        <button
+          type="button"
+          className={underline ? "active" : ""}
+          title="下划线 (Ctrl+U)"
+          aria-label="下划线"
+          aria-pressed={underline}
+          onClick={onToggleUnderline}
+        >
+          <Underline size={15} />
+        </button>
       </div>
     </div>
   );

@@ -340,13 +340,23 @@ export default function App() {
       2,
     );
     try {
-      if (isTauri && s.filePath && !saveAs) {
+      // 正常情况下 filePath 就是当前保存位置；若工程实例被恢复 / 复制后丢失了路径，
+      // 从最近工程记录中找回同一工程的已保存路径，避免“保存”误变成“另存为”。
+      const recoveredPath =
+        !s.filePath && !saveAs
+          ? useRecent
+              .getState()
+              .items.find((item) => item.projectId === s.project.id)?.filePath ??
+            null
+          : null;
+      const targetPath = s.filePath ?? recoveredPath;
+      if (isTauri && targetPath && !saveAs) {
         const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("write_text_file", { path: s.filePath, contents: content });
-        s.markSaved();
+        await invoke("write_text_file", { path: targetPath, contents: content });
+        s.markSaved(targetPath);
         useRecent
           .getState()
-          .rememberProject(useEditor.getState().project, s.filePath);
+          .rememberProject(useEditor.getState().project, targetPath);
         setHasAutosave(true);
         toast("工程已保存", "success");
         return;

@@ -72,6 +72,8 @@ export function createParagraph(
     fontFamily: DEFAULT_FONT,
     fontSize: 18,
     fontWeight: 400,
+    italic: false,
+    underline: false,
     color: TEXT_COLOR,
     opacity: 1,
     align: "left",
@@ -342,17 +344,25 @@ export function ensureElementDefaults(el: Element): Element {
   if (el.type === "text") {
     if (!Array.isArray(el.paragraphs) || !el.paragraphs.length) {
       el.paragraphs = [createParagraph({ text: "", spaceAfter: 0 })];
-    } else if (el.paragraphs.length > 1) {
-      const first = el.paragraphs[0];
-      el.paragraphs = [
-        {
-          ...first,
-          text: el.paragraphs.map((p) => p.text ?? "").join("\n"),
-          spaceAfter: 0,
-        },
-      ];
     } else {
-      el.paragraphs[0].spaceAfter = 0;
+      // Enter 产生的换行拆成段落：每段可单独设置字体 / 字号 / 颜色 / 对齐 / 加粗倾斜下划线。
+      const expanded: TextParagraph[] = [];
+      el.paragraphs.forEach((p) => {
+        const lines = String(p.text ?? "")
+          .replace(/\r\n?/g, "\n")
+          .split("\n");
+        lines.forEach((text, index) => {
+          expanded.push({
+            ...p,
+            id: index === 0 ? p.id || uid("p") : uid("p"),
+            text,
+            italic: p.italic === true,
+            underline: p.underline === true,
+            spaceAfter: 0,
+          });
+        });
+      });
+      el.paragraphs = expanded;
     }
   }
   return el;

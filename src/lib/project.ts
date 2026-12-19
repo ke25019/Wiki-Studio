@@ -1,5 +1,5 @@
-import { Project, TextParagraph } from "../types";
-import { createParagraph, ensurePageDefaults } from "./defaults";
+import { Project } from "../types";
+import { ensurePageDefaults } from "./defaults";
 
 export function isValidProject(raw: unknown): raw is Project {
   const p = raw as Partial<Project> | null;
@@ -24,7 +24,7 @@ export function isValidProject(raw: unknown): raw is Project {
 /**
  * 统一整理工程数据，兼容旧工程：
  * - 补齐页面和元素的新字段
- * - 文本框 / 卡片只保留一个文本块，旧版多段落的文字以换行合并
+ * - 文本框 / 卡片按换行拆分为可独立设置样式的段落
  */
 export function normalizeProject(raw: unknown, name: string): Project {
   const p = raw as Project;
@@ -44,48 +44,7 @@ export function normalizeProject(raw: unknown, name: string): Project {
       if (el.hidden === undefined) el.hidden = false;
       if (el.opacity === undefined) el.opacity = 1;
       if (el.rotation === undefined) el.rotation = 0;
-      if (el.type !== "text") return;
-      const source = Array.isArray(el.paragraphs) ? el.paragraphs : [];
-      if (!source.length) {
-        el.paragraphs = [createParagraph({ text: "", spaceAfter: 0 })];
-        return;
-      }
-      const normalized: TextParagraph[] = source.map((para) =>
-        createParagraph({
-          ...para,
-          id: para.id || createParagraph().id,
-          spaceAfter: 0,
-        }),
-      );
-      const first = normalized[0];
-      el.paragraphs = [
-        {
-          ...first,
-          text: normalized.map((para) => para.text ?? "").join("\n"),
-          spaceAfter: 0,
-        },
-      ];
     });
   });
   return p;
-}
-
-/** 将文本框统一成单文本块（不改变外部传入的对象） */
-export function flattenTextParagraphs(el: {
-  paragraphs?: TextParagraph[];
-}): TextParagraph[] {
-  const source = Array.isArray(el.paragraphs) ? el.paragraphs : [];
-  if (source.length <= 1) {
-    return source.length
-      ? [{ ...source[0], spaceAfter: 0 }]
-      : [createParagraph({ text: "", spaceAfter: 0 })];
-  }
-  const first = source[0];
-  return [
-    {
-      ...first,
-      text: source.map((para) => para.text ?? "").join("\n"),
-      spaceAfter: 0,
-    },
-  ];
 }

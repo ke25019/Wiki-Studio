@@ -2737,6 +2737,36 @@ textarea {
   white-space: nowrap;
   cursor: pointer;
 }
+.category-chip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.category-delete-btn {
+  position: absolute;
+  right: -5px;
+  top: -6px;
+  width: 14px;
+  height: 14px;
+  display: none;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-bg);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+}
+.category-chip-wrap:hover .category-delete-btn,
+.category-delete-btn:focus-visible {
+  display: grid;
+}
+.category-delete-btn:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
 .category-chip span {
   padding: 0 4px;
   border-radius: 999px;
@@ -2915,4 +2945,105 @@ textarea {
 .workspace-drop-overlay span {
   color: var(--text-muted);
   font-size: 11.5px;
+}
+
+/* ------------------------------ Word 式字形按钮 ------------------------------ */
+
+.text-style-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.text-style-buttons {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--panel-bg);
+}
+.text-style-buttons button {
+  width: 32px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.text-style-buttons button + button {
+  border-left: 1px solid var(--border);
+}
+.text-style-buttons button:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.text-style-buttons button.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.text-editor-count {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+.paragraph-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  margin-top: 4px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+.paragraph-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-bg);
+}
+.paragraph-row.active {
+  border-color: var(--accent);
+  background: var(--panel-bg);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.paragraph-index {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--btn-bg);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.paragraph-row.active .paragraph-index {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.paragraph-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.paragraph-remove-btn {
+  width: 20px;
+  height: 20px;
+  opacity: 0.35;
+}
+.paragraph-row:hover .paragraph-remove-btn,
+.paragraph-row.active .paragraph-remove-btn {
+  opacity: 1;
 }

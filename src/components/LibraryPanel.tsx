@@ -10,6 +10,7 @@ import {
   Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { useEditor, useActivePage } from "../store/editor";
 import { useLibrary, makeComponent } from "../store/library";
@@ -508,6 +509,7 @@ function MaterialsTab() {
   const addMaterialCategory = useLibrary((s) => s.addMaterialCategory);
   const removeMaterial = useLibrary((s) => s.removeMaterial);
   const renameMaterial = useLibrary((s) => s.renameMaterial);
+  const removeMaterialCategory = useLibrary((s) => s.removeMaterialCategory);
   const addElementsWithAssets = useEditor((s) => s.addElementsWithAssets);
   const setBackgroundImage = useEditor((s) => s.setBackgroundImage);
   const page = useActivePage();
@@ -523,8 +525,11 @@ function MaterialsTab() {
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   const categories = useMemo(() => {
-    const names = new Set<string>(DEFAULT_MATERIAL_CATEGORIES);
-    storedCategories.forEach((c) => {
+    const names = new Set<string>(["未分类"]);
+    const base = storedCategories.length
+      ? storedCategories
+      : DEFAULT_MATERIAL_CATEGORIES;
+    base.forEach((c) => {
       const normalized = normalizeCategoryName(c);
       if (normalized) names.add(normalized);
     });
@@ -556,6 +561,19 @@ function MaterialsTab() {
   }, [materials, category, keyword]);
 
   const targetCategory = category === "全部" ? "未分类" : category;
+
+  const deleteCategory = (name: string) => {
+    const count = counts[name] ?? 0;
+    const message =
+      count > 0
+        ? `删除分类「${name}」？\n其中的 ${count} 个素材会移到「未分类」，素材本身不会被删除。`
+        : `删除分类「${name}」？`;
+    if (!window.confirm(message)) return;
+    if (removeMaterialCategory(name)) {
+      if (category === name) setCategory("全部");
+      toast(`已删除分类「${name}」`, "success");
+    }
+  };
 
   const importMaterials = async (files: File[]) => {
     if (!files.length) return;
@@ -698,19 +716,48 @@ function MaterialsTab() {
 
       <div className="category-bar">
         <div className="category-chips" role="tablist" aria-label="素材分类">
-          {categories.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={category === c}
-              className={`category-chip ${category === c ? "active" : ""}`}
-              onClick={() => setCategory(c)}
-            >
-              {c}
-              <span>{counts[c] ?? 0}</span>
-            </button>
-          ))}
+          {categories.map((c) =>
+            c === "全部" ? (
+              <button
+                key={c}
+                type="button"
+                role="tab"
+                aria-selected={category === c}
+                className={`category-chip ${category === c ? "active" : ""}`}
+                onClick={() => setCategory(c)}
+              >
+                {c}
+                <span>{counts[c] ?? 0}</span>
+              </button>
+            ) : (
+              <span className="category-chip-wrap" key={c}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={category === c}
+                  className={`category-chip ${category === c ? "active" : ""}`}
+                  onClick={() => setCategory(c)}
+                >
+                  {c}
+                  <span>{counts[c] ?? 0}</span>
+                </button>
+                {c !== "未分类" && (
+                  <button
+                    type="button"
+                    className="category-delete-btn"
+                    title={`删除分类「${c}」`}
+                    aria-label={`删除分类 ${c}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteCategory(c);
+                    }}
+                  >
+                    <X size={9} />
+                  </button>
+                )}
+              </span>
+            ),
+          )}
         </div>
         {addingCategory ? (
           <div className="category-add-row">
