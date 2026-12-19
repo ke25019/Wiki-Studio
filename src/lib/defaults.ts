@@ -12,6 +12,7 @@ import {
   TextParagraph,
   TextRole,
 } from "../types";
+import { paragraphsToRichParagraph } from "./richText";
 
 export const uid = (prefix = "id") =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -326,7 +327,7 @@ export function createPage(name = "页面 1", width = 1920, height = 1080): Page
 
 /**
  * 兼容旧工程 / 旧模板 / 旧组件：
- * 文本框和卡片改为单文本块（Enter 直接换行），旧的多段落用换行合并。
+ * 文字统一为一个富文本段落（Enter 直接换行），可选字符范围样式保存在 runs。
  */
 export function ensureElementDefaults(el: Element): Element {
   if (el.type === "image") {
@@ -345,24 +346,34 @@ export function ensureElementDefaults(el: Element): Element {
     if (!Array.isArray(el.paragraphs) || !el.paragraphs.length) {
       el.paragraphs = [createParagraph({ text: "", spaceAfter: 0 })];
     } else {
-      // Enter 产生的换行拆成段落：每段可单独设置字体 / 字号 / 颜色 / 对齐 / 加粗倾斜下划线。
-      const expanded: TextParagraph[] = [];
-      el.paragraphs.forEach((p) => {
-        const lines = String(p.text ?? "")
-          .replace(/\r\n?/g, "\n")
-          .split("\n");
-        lines.forEach((text, index) => {
-          expanded.push({
-            ...p,
-            id: index === 0 ? p.id || uid("p") : uid("p"),
-            text,
-            italic: p.italic === true,
-            underline: p.underline === true,
-            spaceAfter: 0,
-          });
-        });
-      });
-      el.paragraphs = expanded;
+      /*
+       * 文字统一为一个可包含换行的富文本段落：
+       * 旧的每个段落（以及单个含换行的文本块）都会转换为带样式的 run，
+       * 段内可再对任意字符范围单独设置样式。
+       */
+      const normalized = el.paragraphs.map((p) => ({
+        ...p,
+        text: String(p.text ?? "").replace(/\r\n?/g, "\n"),
+        italic: p.italic === true,
+        underline: p.underline === true,
+        spaceAfter: 0,
+        runs: Array.isArray(p.runs)
+          ? p.runs.map((r) => ({
+              ...r,
+              text: String(r.text ?? "").replace(/\r\n?/g, "\n"),
+            }))
+          : undefined,
+      }));
+      const rich = paragraphsToRichParagraph(normalized);
+      el.paragraphs = [
+        createParagraph({
+          ...rich,
+          id: rich.id,
+          text: rich.text,
+          runs: rich.runs,
+          spaceAfter: 0,
+        }),
+      ];
     }
   }
   return el;

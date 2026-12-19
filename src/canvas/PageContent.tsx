@@ -389,29 +389,33 @@ const TextBody = React.memo(function TextBody({
         listening={false}
       >
         {block.paragraphs.map(({ paragraph, layout, y }) => {
-          const lineH = paragraph.fontSize * paragraph.lineHeight;
           return (
             <React.Fragment key={paragraph.id}>
               {layout.lines.map((line, i) => (
-                <KText
-                  key={i}
-                  text={line.text}
-                  x={0}
-                  y={startY - el.paddingTop + y + i * lineH}
-                  width={Math.max(1, innerW)}
-                  height={lineH}
-                  align={paragraph.align}
-                  fontSize={paragraph.fontSize}
-                  fontFamily={`"${paragraph.fontFamily}"`}
-                  fontStyle={`${paragraph.italic ? "italic " : ""}${paragraph.fontWeight}`.trim()}
-                  textDecoration={paragraph.underline ? "underline" : undefined}
-                  fill={paragraph.color}
-                  opacity={paragraph.opacity}
-                  verticalAlign="middle"
-                  lineHeight={1}
-                  wrap="none"
-                  listening={false}
-                />
+                <React.Fragment key={i}>
+                  {line.segments.map((segment, j) => (
+                    <KText
+                      key={j}
+                      text={segment.text}
+                      x={segment.x}
+                      y={startY - el.paddingTop + y + line.y}
+                      width={Math.max(1, segment.width + 1)}
+                      height={line.height}
+                      fontSize={segment.style.fontSize}
+                      fontFamily={`"${segment.style.fontFamily}"`}
+                      fontStyle={`${segment.style.italic ? "italic " : ""}${segment.style.fontWeight}`.trim()}
+                      textDecoration={
+                        segment.style.underline ? "underline" : undefined
+                      }
+                      fill={segment.style.color}
+                      opacity={segment.style.opacity}
+                      verticalAlign="middle"
+                      lineHeight={1}
+                      wrap="none"
+                      listening={false}
+                    />
+                  ))}
+                </React.Fragment>
               ))}
             </React.Fragment>
           );

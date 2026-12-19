@@ -24,7 +24,7 @@ export function isValidProject(raw: unknown): raw is Project {
 /**
  * 统一整理工程数据，兼容旧工程：
  * - 补齐页面和元素的新字段
- * - 文本框 / 卡片按换行拆分为可独立设置样式的段落
+ * - 文字统一为一个可含换行的富文本段落，字符范围样式保存在 runs 中
  */
 export function normalizeProject(raw: unknown, name: string): Project {
   const p = raw as Project;

@@ -43,6 +43,11 @@ import {
 } from "./fields";
 import { fileToAsset } from "../lib/imageFiles";
 import { toHex } from "../lib/color";
+import {
+  applyStyleToAllRuns,
+  styleFromParagraph,
+  type TextStylePatch,
+} from "../lib/richText";
 import { toast } from "../store/toast";
 import Modal from "./Modal";
 import {
@@ -244,7 +249,10 @@ const textPresets: {
       d.radiusLinked = true;
       d.borderWidth = 0;
       d.shadow = cardShadow();
-      d.paragraphs.forEach((p) => (p.color = "#F5EFE3"));
+      d.paragraphs.forEach((p) => {
+        p.color = "#F5EFE3";
+        applyStyleToAllRuns(p, { color: "#F5EFE3" });
+      });
       d.paddingTop = d.paddingRight = d.paddingBottom = d.paddingLeft = 18;
       d.verticalAlign = "top";
     },
@@ -493,9 +501,25 @@ function ElementProps({ el }: { el: Element }) {
       createParagraph({ text: "" })
     : null;
 
-  const applyAllParagraphs = (fn: (p: TextElement["paragraphs"][number]) => void) =>
+  const applyAllParagraphs = (
+    fn: (p: TextElement["paragraphs"][number]) => void,
+  ) =>
     updateEl((d) => {
-      if (d.type === "text") d.paragraphs.forEach(fn);
+      if (d.type !== "text") return;
+      d.paragraphs.forEach((p) => {
+        const before = styleFromParagraph(p);
+        fn(p);
+        const after = styleFromParagraph(p);
+        const patch: TextStylePatch = {};
+        (Object.keys(after) as (keyof typeof after)[]).forEach((key) => {
+          if (after[key] !== before[key]) {
+            (patch as Record<string, unknown>)[key] = after[key];
+          }
+        });
+        if (Object.keys(patch).length) {
+          applyStyleToAllRuns(p, patch);
+        }
+      });
     });
 
   const applyPreset = (key: string) => {
@@ -633,7 +657,7 @@ function ElementProps({ el }: { el: Element }) {
           }
         >
           <p className="muted small-text">
-            按 Enter 新建段落；在「编辑文本…」面板中可选中单个段落单独设置样式，右侧样式作用于全部段落。
+            按 Enter 换行；在「编辑文本…」面板中拖选任意文字范围，可单独设置字体、字号、颜色、加粗、倾斜和下划线，右侧样式作用于全部文字。
           </p>
           <label className="select-row">
             <span>字体</span>
@@ -688,7 +712,10 @@ function ElementProps({ el }: { el: Element }) {
             onBegin={begin}
             onEnd={commit}
             onChange={(v) => live((d) => {
-              if (d.type === "text") d.paragraphs.forEach((p) => (p.opacity = v));
+              if (d.type === "text") d.paragraphs.forEach((p) => {
+                p.opacity = v;
+                applyStyleToAllRuns(p, { opacity: v });
+              });
             })}
           />
           <TextAlignField

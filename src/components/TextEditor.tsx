@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useActivePage, useEditor } from "../store/editor";
-import { FONT_FAMILIES, uid } from "../lib/defaults";
+import { FONT_FAMILIES } from "../lib/defaults";
 import {
   ColorField,
   FontSizePicker,
   TextAlignField,
   TextStyleField,
 } from "./fields";
-import { TextElement, TextParagraph } from "../types";
+import { TextElement } from "../types";
+import {
+  applyStyleToRange,
+  replaceTextPreserveRuns,
+  styleAtOffset,
+  type TextStylePatch,
+} from "../lib/richText";
+import { toast } from "../store/toast";
 
 export default function TextEditor() {
   const page = useActivePage();
@@ -18,12 +25,9 @@ export default function TextEditor() {
   const commitPreview = useEditor((s) => s.commitPreview);
   const beginPreview = useEditor((s) => s.beginPreview);
   const setEditingTextId = useEditor((s) => s.setEditingTextId);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{
-    id: string;
-    position: number | "end";
-  } | null>(null);
-  const inputRefs = useRef(new Map<string, HTMLInputElement>());
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+  const rangeRef = useRef({ start: 0, end: 0 });
+  const [range, setRange] = useState({ start: 0, end: 0 });
 
   const el = useMemo(
     () =>
@@ -32,124 +36,70 @@ export default function TextEditor() {
       ) as TextElement | undefined,
     [page, editingTextId],
   );
-  const paragraphs = el?.paragraphs ?? [];
-
-  useEffect(() => {
-    if (!paragraphs.length) {
-      setSelectedId(null);
-      return;
-    }
-    if (!selectedId || !paragraphs.some((p) => p.id === selectedId)) {
-      setSelectedId(paragraphs[0].id);
-    }
-  }, [paragraphs, selectedId]);
+  const paragraph = el?.paragraphs[0];
 
   useEffect(() => {
     if (editingTextId) {
-      setSelectedId(null);
-      setFocusRequest(null);
+      rangeRef.current = { start: 0, end: 0 };
+      setRange({ start: 0, end: 0 });
     }
   }, [editingTextId]);
 
-  useEffect(() => {
-    if (!focusRequest) return;
-    const input = inputRefs.current.get(focusRequest.id);
-    if (input) {
-      input.focus();
-      const pos =
-        focusRequest.position === "end"
-          ? input.value.length
-          : Math.min(focusRequest.position, input.value.length);
-      input.setSelectionRange(pos, pos);
-      input.scrollIntoView({ block: "nearest" });
-    }
-    setFocusRequest(null);
-  }, [focusRequest, paragraphs]);
-
-  if (!el) return null;
-  const paragraph = paragraphs.find((p) => p.id === selectedId) ?? paragraphs[0];
-  if (!paragraph) return null;
+  if (!el || !paragraph) return null;
 
   const close = () => {
     commitPreview();
     setEditingTextId(null);
   };
 
-  const updateParagraph = (id: string, fn: (p: TextParagraph) => void) => {
-    updateElement(el.id, (d) => {
-      if (d.type !== "text") return;
-      const current = d.paragraphs.find((p) => p.id === id);
-      if (!current) return;
-      fn(current);
-      current.spaceAfter = 0;
-    });
+  const syncSelection = () => {
+    const area = areaRef.current;
+    if (!area) return;
+    const next = {
+      start: area.selectionStart ?? 0,
+      end: area.selectionEnd ?? 0,
+    };
+    rangeRef.current = next;
+    setRange(next);
   };
 
-  const setParagraphText = (id: string, value: string) => {
-    liveUpdateElement(el.id, (d) => {
-      if (d.type !== "text") return;
-      const current = d.paragraphs.find((p) => p.id === id);
-      if (current) current.text = value;
-    });
-  };
+  const activeStyle = styleAtOffset(paragraph, range.start);
+  const selectedCount = Math.max(0, range.end - range.start);
 
-  const toggleBold = (p: TextParagraph) =>
-    updateParagraph(p.id, (q) => {
-      q.fontWeight = q.fontWeight >= 600 ? 400 : 700;
-    });
-  const toggleItalic = (p: TextParagraph) =>
-    updateParagraph(p.id, (q) => {
-      q.italic = q.italic !== true;
-    });
-  const toggleUnderline = (p: TextParagraph) =>
-    updateParagraph(p.id, (q) => {
-      q.underline = q.underline !== true;
-    });
-
-  const splitParagraph = (id: string, start: number, end = start) => {
-    const current = el.paragraphs.find((p) => p.id === id);
-    if (!current) return;
-    const before = current.text.slice(0, start);
-    const after = current.text.slice(end);
-    const newId = uid("p");
-    updateElement(el.id, (d) => {
-      if (d.type !== "text") return;
-      const index = d.paragraphs.findIndex((p) => p.id === id);
-      if (index < 0) return;
-      const old = d.paragraphs[index];
-      const { id: _id, text: _text, ...style } = old;
-      d.paragraphs.splice(
-        index,
-        1,
-        { ...old, text: before, spaceAfter: 0 },
-        {
-          ...style,
-          id: newId,
-          text: after,
-          spaceAfter: 0,
-          italic: old.italic === true,
-          underline: old.underline === true,
-        },
-      );
-    });
-    setSelectedId(newId);
-    setFocusRequest({ id: newId, position: 0 });
-  };
-
-  const removeParagraph = (id: string) => {
-    if (el.paragraphs.length <= 1) return;
-    const index = el.paragraphs.findIndex((p) => p.id === id);
-    if (index < 0) return;
-    const target = el.paragraphs[index - 1] ?? el.paragraphs[index + 1];
-    updateElement(el.id, (d) => {
-      if (d.type !== "text" || d.paragraphs.length <= 1) return;
-      d.paragraphs = d.paragraphs.filter((p) => p.id !== id);
-    });
-    if (target) {
-      setSelectedId(target.id);
-      setFocusRequest({ id: target.id, position: "end" });
+  /** 选中文本范围后，仅给选中的字符应用样式；未选中时提示先选择文字 */
+  const applySelected = (patch: TextStylePatch) => {
+    const { start, end } = rangeRef.current;
+    if (start === end) {
+      toast("请先在文本框中选中要修改的文字，再设置字体、字号、颜色或字形", "error");
+      return;
     }
+    updateElement(el.id, (d) => {
+      if (d.type !== "text") return;
+      const p = d.paragraphs[0];
+      if (p) applyStyleToRange(p, start, end, patch);
+    });
   };
+
+  const setAlign = (align: "left" | "center" | "right") =>
+    updateElement(el.id, (d) => {
+      if (d.type !== "text") return;
+      d.paragraphs.forEach((p) => {
+        p.align = align;
+      });
+    });
+  const setLineHeight = (lineHeight: number) =>
+    updateElement(el.id, (d) => {
+      if (d.type !== "text") return;
+      d.paragraphs.forEach((p) => {
+        p.lineHeight = lineHeight;
+      });
+    });
+
+  const toggleBold = () =>
+    applySelected({ fontWeight: activeStyle.fontWeight >= 600 ? 400 : 700 });
+  const toggleItalic = () => applySelected({ italic: !activeStyle.italic });
+  const toggleUnderline = () =>
+    applySelected({ underline: !activeStyle.underline });
 
   return (
     <div
@@ -158,12 +108,7 @@ export default function TextEditor() {
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="text-editor-head">
-        <span>
-          编辑文本
-          <small className="text-editor-count">
-            {" "}· 共 {el.paragraphs.length} 段
-          </small>
-        </span>
+        <span>编辑文本</span>
         <button className="icon-btn" onClick={close} title="完成编辑">
           <X size={16} />
         </button>
@@ -174,17 +119,13 @@ export default function TextEditor() {
           <span className="num-label">字体</span>
           <select
             className="mini-select"
-            value={paragraph.fontFamily}
-            title="当前段落字体"
-            onChange={(e) =>
-              updateParagraph(paragraph.id, (p) => {
-                p.fontFamily = e.target.value;
-              })
-            }
+            value={activeStyle.fontFamily}
+            title="选中文字的字体"
+            onChange={(e) => applySelected({ fontFamily: e.target.value })}
           >
-            {!FONT_FAMILIES.includes(paragraph.fontFamily) && (
-              <option value={paragraph.fontFamily}>
-                {paragraph.fontFamily}
+            {!FONT_FAMILIES.includes(activeStyle.fontFamily) && (
+              <option value={activeStyle.fontFamily}>
+                {activeStyle.fontFamily}
               </option>
             )}
             {FONT_FAMILIES.map((f) => (
@@ -195,32 +136,24 @@ export default function TextEditor() {
           </select>
         </label>
         <FontSizePicker
-          value={paragraph.fontSize}
-          onChange={(v) =>
-            updateParagraph(paragraph.id, (p) => {
-              p.fontSize = v;
-            })
-          }
+          value={activeStyle.fontSize}
+          onChange={(v) => applySelected({ fontSize: v })}
         />
       </div>
 
       <div className="text-editor-format">
         <TextStyleField
-          bold={paragraph.fontWeight >= 600}
-          italic={paragraph.italic === true}
-          underline={paragraph.underline === true}
-          onToggleBold={() => toggleBold(paragraph)}
-          onToggleItalic={() => toggleItalic(paragraph)}
-          onToggleUnderline={() => toggleUnderline(paragraph)}
+          bold={activeStyle.fontWeight >= 600}
+          italic={activeStyle.italic}
+          underline={activeStyle.underline}
+          onToggleBold={toggleBold}
+          onToggleItalic={toggleItalic}
+          onToggleUnderline={toggleUnderline}
         />
         <TextAlignField
           label=""
           value={paragraph.align}
-          onChange={(v) =>
-            updateParagraph(paragraph.id, (p) => {
-              p.align = v;
-            })
-          }
+          onChange={setAlign}
         />
         <label className="text-editor-lineheight">
           <span className="num-label">行高</span>
@@ -232,12 +165,7 @@ export default function TextEditor() {
             step={0.05}
             value={paragraph.lineHeight}
             onChange={(e) =>
-              updateParagraph(paragraph.id, (p) => {
-                p.lineHeight = Math.max(
-                  0.5,
-                  Number(e.target.value) || 1.2,
-                );
-              })
+              setLineHeight(Math.max(0.5, Number(e.target.value) || 1.2))
             }
           />
         </label>
@@ -246,117 +174,68 @@ export default function TextEditor() {
       <div className="text-editor-format">
         <ColorField
           label="字体颜色"
-          value={paragraph.color}
-          onChange={(v) =>
-            updateParagraph(paragraph.id, (p) => {
-              p.color = v;
-            })
-          }
+          value={activeStyle.color}
+          onChange={(v) => applySelected({ color: v })}
         />
       </div>
 
-      <div className="paragraph-list" role="list" aria-label="文本段落">
-        {el.paragraphs.map((p, idx) => {
-          const active = p.id === paragraph.id;
-          return (
-            <div
-              key={p.id}
-              role="listitem"
-              className={`paragraph-row ${active ? "active" : ""}`}
-              onMouseDown={() => setSelectedId(p.id)}
-            >
-              <span className="paragraph-index" title={`第 ${idx + 1} 段`}>
-                {idx + 1}
-              </span>
-              <input
-                ref={(node) => {
-                  if (node) inputRefs.current.set(p.id, node);
-                  else inputRefs.current.delete(p.id);
-                }}
-                className="paragraph-input"
-                value={p.text}
-                placeholder={
-                  idx === 0 ? "输入文字，按 Enter 新建下一段…" : "新段落…"
-                }
-                aria-label={`第 ${idx + 1} 段文字`}
-                autoFocus={idx === 0}
-                onFocus={() => {
-                  setSelectedId(p.id);
-                  beginPreview();
-                }}
-                onChange={(e) => setParagraphText(p.id, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    close();
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    const input = e.currentTarget;
-                    splitParagraph(
-                      p.id,
-                      input.selectionStart ?? input.value.length,
-                      input.selectionEnd ?? input.value.length,
-                    );
-                    return;
-                  }
-                  if (
-                    e.key === "Backspace" &&
-                    e.currentTarget.value === "" &&
-                    el.paragraphs.length > 1
-                  ) {
-                    e.preventDefault();
-                    removeParagraph(p.id);
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    close();
-                    return;
-                  }
-                  if (
-                    (e.ctrlKey || e.metaKey) &&
-                    !e.altKey &&
-                    e.key.toLowerCase() === "b"
-                  ) {
-                    e.preventDefault();
-                    toggleBold(p);
-                  } else if (
-                    (e.ctrlKey || e.metaKey) &&
-                    !e.altKey &&
-                    e.key.toLowerCase() === "i"
-                  ) {
-                    e.preventDefault();
-                    toggleItalic(p);
-                  } else if (
-                    (e.ctrlKey || e.metaKey) &&
-                    !e.altKey &&
-                    e.key.toLowerCase() === "u"
-                  ) {
-                    e.preventDefault();
-                    toggleUnderline(p);
-                  }
-                }}
-              />
-              {el.paragraphs.length > 1 && (
-                <button
-                  type="button"
-                  className="icon-btn small paragraph-remove-btn"
-                  title="删除该段落"
-                  aria-label={`删除第 ${idx + 1} 段`}
-                  onClick={() => removeParagraph(p.id)}
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-          );
-        })}
+      <textarea
+        ref={areaRef}
+        className="text-editor-area main"
+        value={paragraph.text}
+        placeholder="输入文字，按 Enter 换行…"
+        autoFocus
+        spellCheck={false}
+        onFocus={() => beginPreview()}
+        onSelect={syncSelection}
+        onKeyUp={syncSelection}
+        onMouseUp={syncSelection}
+        onChange={(e) => {
+          const value = e.target.value;
+          liveUpdateElement(el.id, (d) => {
+            if (d.type !== "text") return;
+            const p = d.paragraphs[0];
+            if (p) replaceTextPreserveRuns(p, value);
+          });
+          const next = {
+            start: e.target.selectionStart ?? 0,
+            end: e.target.selectionEnd ?? 0,
+          };
+          rangeRef.current = next;
+          setRange(next);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            close();
+            return;
+          }
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            close();
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            const key = e.key.toLowerCase();
+            if (key === "b") {
+              e.preventDefault();
+              toggleBold();
+            } else if (key === "i") {
+              e.preventDefault();
+              toggleItalic();
+            } else if (key === "u") {
+              e.preventDefault();
+              toggleUnderline();
+            }
+          }
+        }}
+      />
+
+      <div className="text-editor-selection-info">
+        {selectedCount > 0
+          ? `已选中 ${selectedCount} 个字符 · 上方字体 / 字号 / 颜色 / 字形只作用于选区，对齐和行高作用于整段文字`
+          : "在文本框中拖选或双击选中一段文字，再用上方按钮单独设置样式；按 Enter 换行，Ctrl + Enter 完成"}
       </div>
-      <p className="text-editor-hint">
-        点击段落可单独设置字体、字号、颜色、对齐和加粗 / 倾斜 / 下划线；按 Enter 新建下一段，空段落按 Backspace 删除，Ctrl + Enter 完成编辑。
-      </p>
     </div>
   );
 }

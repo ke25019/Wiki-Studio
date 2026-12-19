@@ -5,7 +5,7 @@
 本地运行的 Windows 桌面 Wiki 图片编辑器，用来制作角色介绍图、技能说明图、攻略信息图、数据对比图和版本更新公告等图片。核心编辑功能完全在本地运行，不需要注册 Wiki Studio 账号；工程文件、素材和设置默认保存在本地，也可以自行配置第三方 WebDAV 服务器进行云同步。
 
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-B8904A)](https://polyformproject.org/licenses/noncommercial/1.0.0)
-![Version](https://img.shields.io/badge/version-0.5.0-2F3E4E)
+![Version](https://img.shields.io/badge/version-0.6.0-2F3E4E)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4C8BF5)
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
@@ -15,12 +15,12 @@
 
 ## 下载与安装
 
-当前版本 `0.5.0` 的安装包、免安装版和校验值发布在 [GitHub Releases](https://github.com/ke25019/Wiki-Studio/releases/latest)：
+当前版本 `0.6.0` 的安装包、免安装版和校验值发布在 [GitHub Releases](https://github.com/ke25019/Wiki-Studio/releases/latest)：
 
 | 文件 | 说明 |
 | --- | --- |
-| `Wiki.Studio_0.5.0_x64-setup.exe` | NSIS 安装包，注册 `.wikistudio` 文件关联并附带卸载程序 |
-| `Wiki.Studio_0.5.0_x64-portable.exe` | 免安装版，下载后直接运行 |
+| `Wiki.Studio_0.6.0_x64-setup.exe` | NSIS 安装包，注册 `.wikistudio` 文件关联并附带卸载程序 |
+| `Wiki.Studio_0.6.0_x64-portable.exe` | 免安装版，下载后直接运行 |
 | `SHA256SUMS.txt` | 安装包与免安装版的 SHA256 校验值 |
 
 - 支持 Windows 10 / Windows 11（x64），需要 WebView2 运行时；Windows 11 和已更新的 Windows 10 通常已自带。
@@ -32,10 +32,10 @@
 - 单画布 / 多画布工程，底层统一为页面数组结构；支持互转、新建、删除、复制、重命名、拖动排序和页面缩略图。多画布转单画布时必须选择保留的页面。
 - 画布支持 16:9、16:10、4:3、1:1 和自定义尺寸；预览缩放不影响作品实际尺寸。滚轮缩放、空格键或鼠标中键拖动画布、适应窗口、1:1 显示。
 - 页面背景支持透明、纯色和图片；图片背景支持 Contain / Cover / Custom（缩放、偏移）以及不透明度。更换背景不影响已有排版。
-- 文本框与卡片支持 Word 式段落排版：按 Enter 自动新建下一段并聚焦，空段落按 Backspace 删除；旧工程中含换行的文本块会自动拆分为段落并保留原字形。
+- 文本框与卡片使用单一的富文本编辑区：按 Enter 直接换行，不再显示段落列表、段落编号或“共 X 段”。在编辑框中拖选一段文字中的任意范围后，可以只给选中的文字设置样式；例如在“123456”中选中“345”加粗、变色或放大，其余文字保持不变。编辑或删除文字时会尽量保留已有局部样式，新输入的字符继承插入位置的样式。
 - 起始页参考 Microsoft Word 的布局：左侧为“开始 / 新建 / 打开 / 设置”导航，主区域提供空白画布、内置与自定义模板卡片，以及本机最近打开或保存的工程列表。编辑中可点击标题栏的 Wiki Studio 或工具栏“开始”返回起始页，并可继续上次编辑。
 - Word 式文字工具：字体、常用字号下拉选择（也可直接输入）、字体颜色、左 / 中 / 右对齐，以及加粗 / 倾斜 / 下划线三个可独立切换的字形按钮（支持 Ctrl+B / I / U）。对齐只在固定文本框宽度内移动文字，不会拉伸文本框或放大字号。
-- 在浮动“编辑文本”面板中可点击选中任意段落，单独设置该段的字体、字号、颜色、对齐、加粗、倾斜和下划线；右侧属性面板则用于统一设置全部段落。
+- 浮动“编辑文本”面板的字体、字号、颜色、加粗、倾斜和下划线只作用于选中的文字范围，对齐与行高作用于整段文字；右侧属性面板的样式按钮用于统一设置全部文字。旧工程中的多段落或含换行文本会自动迁移为一个富文本段落并保留每段原有字形，画布、缩略图和 PNG 导出都支持混合字体、字号、颜色与字形。
 - 字体颜色及其他颜色字段使用统一颜色面板：60 个标准色、最近使用、自定义颜色（系统取色器或 HEX / RGB 输入），并可将自定义颜色加入收藏持久保存。
 - 支持主标题、副标题、正文、注释、标签、数值、自由文本等文本类型。右键网页默认菜单已禁用，改为画布元素的快捷菜单：编辑文字、复制、剪切、粘贴、复制一份、复制 / 粘贴样式、调整层级、锁定、隐藏、删除。
 - 卡片外观可单独设置背景色与不透明度、边框色 / 粗细 / 不透明度、四角独立圆角、四向内边距、水平与垂直对齐、阴影、背景模糊（页面背景为图片时生效）。文本框不再用整体透明度叠加，文字、背景和边框透明度互不影响。
@@ -114,7 +114,7 @@ npm run tauri:build  # 生成 Windows 安装包
 
 ## 文件格式版本
 
-当前工程格式为 `format: "wikistudio"`, `formatVersion: 1`；组件格式为 `wikicomponent` v1；模板格式为 `wikitpl` v1。版本号 `0.5.0`，更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前工程格式为 `format: "wikistudio"`, `formatVersion: 1`；组件格式为 `wikicomponent` v1；模板格式为 `wikitpl` v1。版本号 `0.6.0`，更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## AI 辅助创作声明
 

@@ -21,6 +21,10 @@ import {
   newPageName,
   uid,
 } from "../lib/defaults";
+import {
+  applyStyleToAllRuns,
+  paragraphStyleWithoutRuns,
+} from "../lib/richText";
 
 const HISTORY_LIMIT = 80;
 
@@ -678,7 +682,7 @@ export const useEditor = create<EditorState>((set, get) => {
       if (el.type === "text") {
         clip = {
           type: "text",
-          paragraphs: el.paragraphs.map(({ id: _id, text: _text, ...rest }) => rest),
+          paragraphs: el.paragraphs.map(paragraphStyleWithoutRuns),
           role: el.role,
           fill: el.fill,
           fillOpacity: el.fillOpacity,
@@ -762,14 +766,28 @@ export const useEditor = create<EditorState>((set, get) => {
               backdropBlur: clip.backdropBlur,
               role: clip.role,
             });
-            const base = clip.paragraphs[0];
-            el.paragraphs = el.paragraphs.map((pp, i) => ({
-              ...pp,
-              ...clip.paragraphs[Math.min(i, clip.paragraphs.length - 1)],
-              id: pp.id,
-              text: pp.text,
-            }));
-            void base;
+            el.paragraphs = el.paragraphs.map((pp, i) => {
+              const source =
+                clip.paragraphs[Math.min(i, clip.paragraphs.length - 1)];
+              const next: TextParagraph = {
+                ...pp,
+                ...source,
+                id: pp.id,
+                text: pp.text,
+                runs: pp.runs,
+              };
+              // 复制样式作用于目标全部文字，但不覆盖目标文本和字符范围结构
+              applyStyleToAllRuns(next, {
+                fontFamily: source.fontFamily,
+                fontSize: source.fontSize,
+                fontWeight: source.fontWeight,
+                italic: source.italic === true,
+                underline: source.underline === true,
+                color: source.color,
+                opacity: source.opacity,
+              });
+              return next;
+            });
           } else {
             Object.assign(el, common);
             if (el.type === "shape") {
@@ -962,7 +980,10 @@ export const useEditor = create<EditorState>((set, get) => {
             if (!el) return;
             if (el.type === "text") {
               if (target.field === "textColor") {
-                el.paragraphs.forEach((para) => (para.color = color));
+                el.paragraphs.forEach((para) => {
+                  para.color = color;
+                  applyStyleToAllRuns(para, { color });
+                });
               } else if (target.field === "fill") {
                 el.fill = color;
               } else if (target.field === "borderColor") {

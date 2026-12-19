@@ -51,6 +51,18 @@ export type TextRole =
 
 export type TextAlign = "left" | "center" | "right";
 
+/** 富文本局部样式片段：同一段文字中选中的字符范围可拥有独立样式 */
+export type TextRun = {
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  italic: boolean;
+  underline: boolean;
+  color: string;
+  opacity: number;
+};
+
 export type TextParagraph = {
   id: string;
   text: string;
@@ -65,6 +77,8 @@ export type TextParagraph = {
   align: TextAlign;
   lineHeight: number;
   spaceAfter: number;
+  /** 与 text 完全对应的带样式片段；缺省时按整段基础样式渲染 */
+  runs?: TextRun[];
 };
 
 export type TextElement = {
